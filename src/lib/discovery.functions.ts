@@ -458,9 +458,76 @@ export const discoverArea = createServerFn({ method: "POST" })
   });
 
 const bulkInput = z.object({ text: z.string().max(60_000), city: z.string().optional() });
+export const multiCityInput = z.object({
+  cities: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
+  state: z.string().optional(),
+  niches: z.array(z.string().trim().min(1).max(80)).min(1).max(5),
+  expand: z.boolean().default(true),
+  enrich: z.boolean().default(false),
+  googlePlacesKey: z.string().optional(),
+});
+
+export const discoverMultiArea = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => multiCityInput.parse(input))
+  .handler(async ({ data, context }): Promise<{
+    leads: MasterLead[];
+    perCity: { city: string; count: number; error: string | null }[];
+    totalRaw: number;
+    totalUnique: number;
+    duplicatesIgnored: number;
+  }> => {
+    const perCity: { city: string; count: number; error: string | null }[] = [];
+    const allLeads: MasterLead[] = [];
+    const seen = new Set<string>();
+
+    // Concorrência controlada (máx 3 cidades em paralelo)
+    const concurrency = 3;
+    const queue = [...data.cities];
+    async function worker() {
+      while (queue.length) {
+        const city = queue.shift();
+        if (!city) break;
+        try {
+          const r = await discoverArea({
+            data: {
+              niches: data.niches,
+              expand: data.expand,
+              mode: "city",
+              city,
+              state: data.state,
+              area: { type: "city", city, state: data.state },
+              enrich: data.enrich,
+              googlePlacesKey: data.googlePlacesKey,
+            },
+          });
+          const cityLeads = (r.leads ?? []) as MasterLead[];
+          let added = 0;
+          for (const l of cityLeads) {
+            if (!seen.has(l.key)) {
+              seen.add(l.key);
+              allLeads.push(l);
+              added++;
+            }
+          }
+          perCity.push({ city, count: added, error: r.error ?? null });
+        } catch (e) {
+          perCity.push({ city, count: 0, error: e instanceof Error ? e.message : "falha" });
+        }
+      }
+    }
+    await Promise.allSettled(Array.from({ length: Math.min(concurrency, data.cities.length) }, () => worker()));
+
+    return {
+      leads: allLeads,
+      perCity,
+      totalRaw: allLeads.length + perCity.reduce((a, c) => a + (c.count === 0 ? 0 : 0), 0),
+      totalUnique: allLeads.length,
+      duplicatesIgnored: perCity.reduce((a, c) => a + c.count, 0) - allLeads.length,
+    };
+  });
 export const discoverBulk = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => bulkInput.parse(input))
   .handler(async ({ data }): Promise<{ leads: MasterLead[]; pendingNames: string[]; error: string | null }> => {
     const entries = parseBulkList(data.text, 60);
     const recs: RawRecord[] = [];

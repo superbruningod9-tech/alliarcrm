@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { AreaMap, type AreaShape, type DrawMode } from "@/components/alliar/AreaMap";
 import {
   discoverArea,
+  discoverMultiArea,
   discoverBulk,
   saveDiscoveredLeads,
   enrichLeadSingle,
@@ -51,7 +52,9 @@ type Tab = "map" | "bulk";
 export function DiscoveryPage() {
   const app = useApp();
   const [tab, setTab] = useState<Tab>("map");
-  const [city, setCity] = useState("Porto Alegre");
+  const [multiCityMode, setMultiCityMode] = useState(false);
+const [multiCities, setMultiCities] = useState<string[]>([]);
+const [multiCityInput, setMultiCityInput] = useState("");
   const [radiusKm, setRadiusKm] = useState(15);
   const [mode, setMode] = useState<DrawMode>("circle");
   const [shape, setShape] = useState<AreaShape>({ type: "circle", center: CITIES["Porto Alegre"]!, radiusKm: 15 });
@@ -77,7 +80,7 @@ export function DiscoveryPage() {
   const [enterpriseFilter, setEnterpriseFilter] = useState<
     "todas" | "redes" | "independentes" | "matrizes" | "filiais" | "grandes" | "pmes"
   >("todas");
-  const [sortMode, setSortMode] = useState<SortMode>("recomendada");
+  const [contactFilter, setContactFilter] = useState<"todos" | "com_whatsapp" | "com_email" | "com_site" | "com_cnpj" | "com_telefone">("todos");
   const [relatedCategories, setRelatedCategories] = useState<string[]>([]);
   const [cnaes, setCnaes] = useState<string[]>([]);
   const [cursor, setCursor] = useState<{
@@ -234,8 +237,14 @@ export function DiscoveryPage() {
       filtered = filtered.filter((l) => l.conflicts && Object.keys(l.conflicts).length > 0);
     }
 
+    if (contactFilter === "com_whatsapp") filtered = filtered.filter((l) => (l.phones ?? []).some((p) => p.whatsappLikely));
+    else if (contactFilter === "com_email") filtered = filtered.filter((l) => (l.emails ?? []).length > 0 || !!l.fiscal?.email);
+    else if (contactFilter === "com_site") filtered = filtered.filter((l) => !!l.website);
+    else if (contactFilter === "com_cnpj") filtered = filtered.filter((l) => !!l.cnpj || !!l.fiscal?.cnpj);
+    else if (contactFilter === "com_telefone") filtered = filtered.filter((l) => (l.phones ?? []).length > 0);
+
     return sortLeads(filtered, sortMode);
-  }, [leads, enterpriseFilter, updateFilter, sortMode]);
+  }, [leads, enterpriseFilter, updateFilter, sortMode, contactFilter]);
 
   async function runArea(isContinue = false) {
     if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
@@ -306,6 +315,33 @@ export function DiscoveryPage() {
     }
   }
 
+  async function runMultiCity() {
+    if (!multiCities.length) return toast.error("Adicione ao menos uma cidade");
+    if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await discoverMultiArea({
+        data: {
+          cities: multiCities,
+          state,
+          niches: niche.split(",").map((s) => s.trim()).filter(Boolean),
+          expand,
+          enrich: false,
+        },
+      });
+      setLeads(r.leads);
+      setSel(new Set());
+      const summary = r.perCity.map((c) => `${c.city}: ${c.count}`).join(" · ");
+      setNote(`${r.totalUnique} empresa(s) consolidadas. ${summary}`);
+      toast.success(`${r.totalUnique} empresa(s) em ${multiCities.length} cidade(s).`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha na pesquisa multi-cidade.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function runBulk() {
     if (!bulk.trim()) return toast.error("Cole ao menos uma linha");
     setBusy(true);
@@ -604,6 +640,50 @@ export function DiscoveryPage() {
                 ))}
               </select>
             </label>
+
+            <div className="space-y-1.5 pt-1">
+              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <input type="checkbox" checked={multiCityMode} onChange={(e) => setMultiCityMode(e.target.checked)} />
+                <span>Pesquisa multi-cidade</span>
+              </label>
+              {multiCityMode && (
+                <div className="space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <Input
+                      className="text-xs"
+                      placeholder="Adicionar cidade (ex: Curitiba)"
+                      value={multiCityInput}
+                      onChange={(e) => setMultiCityInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && multiCityInput.trim()) {
+                          e.preventDefault();
+                          if (!multiCities.includes(multiCityInput.trim())) setMultiCities((p) => [...p, multiCityInput.trim()]);
+                          setMultiCityInput("");
+                        }
+                      }}
+                    />
+                    <Button size="sm" type="button" onClick={() => {
+                      if (multiCityInput.trim() && !multiCities.includes(multiCityInput.trim())) {
+                        setMultiCities((p) => [...p, multiCityInput.trim()]);
+                        setMultiCityInput("");
+                      }
+                    }}>+</Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {multiCities.map((c) => (
+                      <span key={c} className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1">
+                        {c}
+                        <button type="button" onClick={() => setMultiCities((p) => p.filter((x) => x !== c))} className="hover:text-destructive">×</button>
+                      </span>
+                    ))}
+                  </div>
+                  <Button className="w-full h-9 font-bold text-xs" onClick={runMultiCity} disabled={busy || !multiCities.length}>
+                    {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Radar className="mr-2 h-3.5 w-3.5" />}
+                    Buscar em {multiCities.length} cidade(s)
+                  </Button>
+                </div>
+              )}
+            </div>
 
             <label className="block text-xs font-semibold text-foreground">
               Raio de busca (ao redor do centro)
@@ -1041,7 +1121,23 @@ export function DiscoveryPage() {
               )}
             </div>
 
-            {/* Linha 2: Filtros Empresariais e Ordenação */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-xs font-semibold text-muted-foreground mr-1">Contato/dados:</span>
+              {(["todos", "com_whatsapp", "com_email", "com_site", "com_cnpj", "com_telefone"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setContactFilter(f)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    contactFilter === f
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  {f === "todos" ? "Todos" : f === "com_whatsapp" ? "Com WhatsApp" : f === "com_email" ? "Com e-mail" : f === "com_site" ? "Com site" : f === "com_cnpj" ? "Com CNPJ" : "Com telefone"}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold text-muted-foreground mr-1">Porte e estrutura:</span>

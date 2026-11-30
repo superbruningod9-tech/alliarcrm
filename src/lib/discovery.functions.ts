@@ -52,6 +52,39 @@ function safeDecryptKey(ciphertext: string): string {
   }
 }
 
+/**
+ * Resolve a chave Google Places priorizando o fallback informado, depois as
+ * variáveis de ambiente e, por fim, a chave persistida na conexão do usuário
+ * (b2b_connections.provider = "google_places").
+ */
+async function resolveGoogleKey(context: any, fallbackKey?: string): Promise<string> {
+  const key =
+    (fallbackKey ||
+      process.env.GOOGLE_PLACES_API_KEY ||
+      process.env.VITE_GOOGLE_PLACES_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
+      "").trim();
+  if (key) return key;
+  try {
+    const sb = context?.supabase;
+    const uid = context?.userId;
+    if (sb && uid) {
+      const { data: conn } = await sb
+        .from("b2b_connections")
+        .select("key_ciphertext")
+        .eq("user_id", uid)
+        .eq("provider", "google_places")
+        .maybeSingle();
+      if (conn?.key_ciphertext) {
+        return safeDecryptKey(conn.key_ciphertext);
+      }
+    }
+  } catch (err) {
+    console.warn("[Discovery] Erro ao buscar chave Google no banco:", err);
+  }
+  return key;
+}
+
 export interface DiscoverAreaStats {
   cells: number;
   cellsPending?: number;
@@ -570,7 +603,11 @@ export const discoverBulk = createServerFn({ method: "POST" })
 /** Enriquecimento estruturado para um único lead (com crawler multi-rotas, CNPJ independente, proveniência e completude) */
 const enrichSingleInput = z.object({
   key: z.string(),
-  name: z.string(),
+  lead: z.any().optional(),
+  name: z.string().optional(),
+  brandName: z.string().optional(),
+  category: z.string().optional(),
+  displayName: z.string().optional(),
   website: z.string().optional(),
   cnpj: z.string().optional(),
   city: z.string().optional(),
@@ -584,29 +621,14 @@ export const enrichLeadSingle = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => enrichSingleInput.parse(input))
   .handler(async ({ context, data }) => {
-    let resolvedGoogleKey =
-      process.env.GOOGLE_PLACES_API_KEY ||
-      process.env.VITE_GOOGLE_PLACES_API_KEY ||
-      process.env.GOOGLE_MAPS_API_KEY ||
-      "";
-
-    if (!resolvedGoogleKey && context?.supabase && context?.userId) {
-      try {
-        const { data: conn } = await (context.supabase as any)
-          .from("b2b_connections")
-          .select("key_ciphertext")
-          .eq("user_id", context.userId)
-          .eq("provider", "google_places")
-          .maybeSingle();
-        if (conn?.key_ciphertext) {
-          resolvedGoogleKey = safeDecryptKey(conn.key_ciphertext);
-        }
-      } catch {}
-    }
+    const resolvedGoogleKey = await resolveGoogleKey(context);
 
     const leadMock: MasterLead = {
       key: data.key,
-      name: data.name,
+      name: data.name || data.brandName || data.displayName || "Empresa",
+      brandName: data.brandName,
+      displayName: data.displayName,
+      category: data.category,
       website: data.website,
       cnpj: data.cnpj,
       city: data.city,
@@ -617,17 +639,29 @@ export const enrichLeadSingle = createServerFn({ method: "POST" })
       fieldSources: {},
       phones: [],
       emails: [],
+      socials: {},
+      reviews: [],
+      categories: [],
       score: 50,
       triggers: [],
     };
 
-    const enriched = await enrichSingleLead(leadMock, {
-      forceRefresh: data.forceRefresh,
+    const baseLead: MasterLead = { ...leadMock, ...(data.lead ?? {}) };
+
+    const enriched = await enrichSingleLead(baseLead, {
+      forceRefresh: data.forceRefresh ?? true,
       googleKey: resolvedGoogleKey,
     });
 
+    const mergeResult = mergeSingleLeadUpdate(baseLead, enriched, { now: new Date().toISOString() });
+    const updated = mergeResult.fieldsComplemented > 0 || mergeResult.newContactsCount > 0;
+
     return {
       lead: enriched,
+      updated,
+      fieldsComplemented: mergeResult.fieldsComplemented,
+      newContactsCount: mergeResult.newContactsCount,
+      conflicts: mergeResult.hasConflict ? 1 : 0,
       fiscal: enriched.fiscal,
       siteDiagnosis: enriched.siteDiagnosis,
       phones: enriched.phones.map((p) => p.e164 || p.raw),
@@ -640,6 +674,7 @@ export const enrichLeadSingle = createServerFn({ method: "POST" })
       completeness: enriched.completeness,
       contactChannels: enriched.contactChannels,
       qualityStatus: enriched.qualityStatus,
+      error: null,
     };
   });
 
@@ -654,28 +689,7 @@ export const enrichDiscoveredLeadsBatch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => enrichBatchInput.parse(input))
   .handler(async ({ context, data }) => {
-    let resolvedGoogleKey =
-      data.googlePlacesKey?.trim() ||
-      process.env.GOOGLE_PLACES_API_KEY ||
-      process.env.VITE_GOOGLE_PLACES_API_KEY ||
-      process.env.GOOGLE_MAPS_API_KEY ||
-      "";
-
-    if (!resolvedGoogleKey && context?.supabase && context?.userId) {
-      try {
-        const { data: conn } = await (context.supabase as any)
-          .from("b2b_connections")
-          .select("key_ciphertext")
-          .eq("user_id", context.userId)
-          .eq("provider", "google_places")
-          .maybeSingle();
-        if (conn?.key_ciphertext) {
-          resolvedGoogleKey = safeDecryptKey(conn.key_ciphertext);
-        }
-      } catch (err) {
-        console.warn("[Discovery] Erro ao buscar chave Google no banco:", err);
-      }
-    }
+    const resolvedGoogleKey = await resolveGoogleKey(context, data.googlePlacesKey);
 
     let cnpjsDiscovered = 0;
     let whatsappsDiscovered = 0;
@@ -727,10 +741,12 @@ export const updateDiscoveredSearch = createServerFn({ method: "POST" })
       const conflictNames: string[] = [];
 
       // Reenriquece as empresas existentes em lote controlado
+      const resolvedGoogleKey = await resolveGoogleKey(context);
       const freshlyEnriched = await enrichLeadsBatch(existing, {
         concurrency: 3,
         delayMs: 200,
         forceRefresh: true,
+        googleKey: resolvedGoogleKey,
       });
 
       const mergedLeads = existing.map((ex, idx) => {
@@ -853,10 +869,12 @@ const refreshSingleInput = z.object({
 export const refreshSingleBusiness = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => refreshSingleInput.parse(input))
-  .handler(async ({ data }): Promise<{ lead: MasterLead; updated: boolean; report: Partial<UpdateReport>; error: string | null }> => {
+  .handler(async ({ context, data }): Promise<{ lead: MasterLead; updated: boolean; report: Partial<UpdateReport>; error: string | null }> => {
     try {
+      const resolvedGoogleKey = await resolveGoogleKey(context);
       const res = await refreshSingleLeadData(data.lead as MasterLead, {
         forceRefresh: data.forceRefresh,
+        googleKey: resolvedGoogleKey,
       });
       return { lead: res.lead, updated: res.updated, report: res.report, error: null };
     } catch (err) {

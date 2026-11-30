@@ -19,7 +19,6 @@ import {
   discoverMultiArea,
   discoverBulk,
   saveDiscoveredLeads,
-  enrichLeadSingle,
   enrichDiscoveredLeadsBatch,
   updateDiscoveredSearch,
   refreshSingleBusiness,
@@ -83,6 +82,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [enrichProgress, setEnrichProgress] = useState("");
   const [enrichStats, setEnrichStats] = useState<{ cnpjs: number; whatsapps: number; sites: number } | null>(null);
   const [updatingSearch, setUpdatingSearch] = useState(false);
+  const [refreshingLeadKey, setRefreshingLeadKey] = useState<string | null>(null);
   const [updateReport, setUpdateReport] = useState<UpdateReport | null>(null);
   const [lastUpdatedDate, setLastUpdatedDate] = useState<string | null>(null);
   const [updateFilter, setUpdateFilter] = useState<
@@ -397,6 +397,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         },
       });
 
+      if (res.error) {
+        toast.error("Falha ao executar o enriquecimento em lote.");
+        return;
+      }
+
       if (res.leads && res.leads.length > 0) {
         const enrichedMap = new Map<string, MasterLead>();
         for (const el of res.leads as MasterLead[]) {
@@ -429,36 +434,6 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     }
   }
 
-  /** Reenriquece sob demanda um único lead da lista */
-  async function runSingleLeadEnrich(lead: MasterLead) {
-    try {
-      toast.info(`Atualizando ficha de ${lead.name}...`);
-      const res = await enrichLeadSingle({
-        data: {
-          key: lead.key,
-          name: lead.name,
-          website: lead.website,
-          cnpj: lead.cnpj,
-          city: lead.city || city,
-          state: lead.state,
-          address: lead.address,
-          cep: lead.cep,
-          forceRefresh: true,
-        },
-      });
-
-      if (res.lead) {
-        setLeads((prev) =>
-          prev.map((l) => (l.key === lead.key ? (res.lead as MasterLead) : l))
-        );
-        toast.success(`Ficha de ${lead.name} atualizada com dados mais recentes!`);
-      }
-    } catch (err) {
-      console.error(err);
-      toast.error(`Falha ao enriquecer ${lead.name}.`);
-    }
-  }
-
   /** Atualização Inteligente da Pesquisa (Completa ou Somente Dados) */
   async function handleUpdateSearch(updateMode: "data_only" | "full_discovery") {
     if (!leads.length) return toast.info("Execute uma pesquisa antes de atualizar");
@@ -486,6 +461,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         },
       });
 
+      if (res.error) {
+        toast.error(res.error || "Falha ao atualizar a pesquisa.");
+        return;
+      }
+
       if (res.leads) {
         setLeads(res.leads);
         setUpdateReport(res.report);
@@ -510,13 +490,19 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     }
   }
 
-  /** Atualização individual de dados de uma única empresa */
+  /** Atualização sob demanda de uma única empresa: enriquece novamente com fontes e complementa dados faltantes */
   async function handleRefreshSingle(lead: MasterLead) {
+    setRefreshingLeadKey(lead.key);
     try {
       toast.info(`Atualizando dados cadastrais e de contato de ${lead.name}...`);
       const res = await refreshSingleBusiness({
         data: { lead: lead as any, forceRefresh: true },
       });
+
+      if (res.error) {
+        toast.error(`Não foi possível atualizar ${lead.name}. Tente novamente em instantes.`);
+        return;
+      }
 
       if (res.lead) {
         setLeads((prev) => prev.map((l) => (l.key === lead.key ? res.lead : l)));
@@ -529,6 +515,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     } catch (err) {
       console.error(err);
       toast.error(`Não foi possível atualizar ${lead.name}.`);
+    } finally {
+      setRefreshingLeadKey(null);
     }
   }
 
@@ -1810,21 +1798,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        disabled={!!refreshingLeadKey}
                         onClick={() => handleRefreshSingle(l)}
-                        className="text-[11px] font-medium text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200 flex items-center gap-1 cursor-pointer bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-800 transition"
-                        title="Atualizar dados desta empresa em tempo real"
+                        className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${refreshingLeadKey === l.key ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}
                       >
-                        <RefreshCw className="h-3 w-3 text-blue-600" />
-                        Atualizar dados
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => runSingleLeadEnrich(l)}
-                        className="text-[11px] font-medium text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer"
-                        title="Reenriquecer dados cadastrais via BrasilAPI / IA"
-                      >
-                        <Zap className="h-3 w-3 text-amber-500" />
-                        Reenriquecer
+                        {refreshingLeadKey === l.key ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                        Atualizar dados e Reenriquecer
                       </button>
                     </div>
                   </div>

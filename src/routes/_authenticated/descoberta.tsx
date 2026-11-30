@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { AreaMap, type AreaShape, type DrawMode } from "@/components/alliar/AreaMap";
 import {
   discoverArea,
+  discoverMultiArea,
   discoverBulk,
   saveDiscoveredLeads,
   enrichLeadSingle,
@@ -24,6 +25,13 @@ import {
   refreshSingleBusiness,
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
+import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
+import { parseSmartCsv, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
+import { exportLeadsCsv } from "@/lib/discovery/export-leads";
+import { buildComparison } from "@/lib/discovery/lead-comparison";
+import { buildHeatGrid } from "@/lib/discovery/heat-map";
+import { saveSearch, listSavedSearches, deleteSavedSearch } from "@/lib/discovery/saved-searches";
+import { getAnnotation, setAnnotation, addTag, removeTag, SUGGESTED_TAGS } from "@/lib/discovery/tags";
 import { sortLeads, type SortMode } from "@/lib/discovery/scoring";
 import type { Cell } from "@/lib/discovery/quadtree";
 import type { MasterLead, UpdateReport, LeadUpdateStatus } from "@/lib/discovery/types";
@@ -51,7 +59,18 @@ type Tab = "map" | "bulk";
 export function DiscoveryPage() {
   const app = useApp();
   const [tab, setTab] = useState<Tab>("map");
+  const [state, setState] = useState("RS");
   const [city, setCity] = useState("Porto Alegre");
+  const [multiCityMode, setMultiCityMode] = useState(false);
+const [multiCities, setMultiCities] = useState<string[]>([]);
+const [multiCityInput, setMultiCityInput] = useState("");
+const [cnaeQuery, setCnaeQuery] = useState("");
+const [selectedCnaes, setSelectedCnaes] = useState<string[]>([]);
+const [compareMode, setCompareMode] = useState(false);
+const [compareKeys, setCompareKeys] = useState<Set<string>>(new Set());
+const [showHeatMap, setShowHeatMap] = useState(false);
+const [importPreview, setImportPreview] = useState<any>(null);
+const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [radiusKm, setRadiusKm] = useState(15);
   const [mode, setMode] = useState<DrawMode>("circle");
   const [shape, setShape] = useState<AreaShape>({ type: "circle", center: CITIES["Porto Alegre"]!, radiusKm: 15 });
@@ -77,6 +96,7 @@ export function DiscoveryPage() {
   const [enterpriseFilter, setEnterpriseFilter] = useState<
     "todas" | "redes" | "independentes" | "matrizes" | "filiais" | "grandes" | "pmes"
   >("todas");
+  const [contactFilter, setContactFilter] = useState<"todos" | "com_whatsapp" | "com_email" | "com_site" | "com_cnpj" | "com_telefone">("todos");
   const [sortMode, setSortMode] = useState<SortMode>("recomendada");
   const [relatedCategories, setRelatedCategories] = useState<string[]>([]);
   const [cnaes, setCnaes] = useState<string[]>([]);
@@ -101,7 +121,7 @@ export function DiscoveryPage() {
     hasGoogleKey?: boolean;
   } | null>(null);
 
-  const storageKey = `alliar:discovery:${app.tenantId || "default"}:${app.currentUserId || "anon"}`;
+  const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
   const hydratedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -234,8 +254,14 @@ export function DiscoveryPage() {
       filtered = filtered.filter((l) => l.conflicts && Object.keys(l.conflicts).length > 0);
     }
 
+    if (contactFilter === "com_whatsapp") filtered = filtered.filter((l) => (l.phones ?? []).some((p) => p.whatsappLikely));
+    else if (contactFilter === "com_email") filtered = filtered.filter((l) => (l.emails ?? []).length > 0 || !!l.fiscal?.email);
+    else if (contactFilter === "com_site") filtered = filtered.filter((l) => !!l.website);
+    else if (contactFilter === "com_cnpj") filtered = filtered.filter((l) => !!l.cnpj || !!l.fiscal?.cnpj);
+    else if (contactFilter === "com_telefone") filtered = filtered.filter((l) => (l.phones ?? []).length > 0);
+
     return sortLeads(filtered, sortMode);
-  }, [leads, enterpriseFilter, updateFilter, sortMode]);
+  }, [leads, enterpriseFilter, updateFilter, sortMode, contactFilter]);
 
   async function runArea(isContinue = false) {
     if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
@@ -251,7 +277,7 @@ export function DiscoveryPage() {
     try {
       const r = await discoverArea({
         data: {
-          niches: niche.split(",").map((s) => s.trim()).filter(Boolean),
+          niches: [...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)].filter(Boolean),
           expand,
           area: area as never,
           enrich: false,
@@ -306,6 +332,33 @@ export function DiscoveryPage() {
     }
   }
 
+  async function runMultiCity() {
+    if (!multiCities.length) return toast.error("Adicione ao menos uma cidade");
+    if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await discoverMultiArea({
+        data: {
+          cities: multiCities,
+          state,
+          niches: niche.split(",").map((s) => s.trim()).filter(Boolean),
+          expand,
+          enrich: false,
+        },
+      });
+      setLeads(r.leads);
+      setSel(new Set());
+      const summary = r.perCity.map((c) => `${c.city}: ${c.count}`).join(" · ");
+      setNote(`${r.totalUnique} empresa(s) consolidadas. ${summary}`);
+      toast.success(`${r.totalUnique} empresa(s) em ${multiCities.length} cidade(s).`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha na pesquisa multi-cidade.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function runBulk() {
     if (!bulk.trim()) return toast.error("Cole ao menos uma linha");
     setBusy(true);
@@ -563,14 +616,39 @@ export function DiscoveryPage() {
         sub="Busca síncrona real por cidade e nicho (OpenStreetMap, Nominatim, Receita Federal e Google Places)."
       />
 
-      <div className="flex gap-2">
+      <div className="flex gap-2 flex-wrap">
         {([["map", "Por área no mapa", MapPin], ["bulk", "Lista em lote", ListPlus]] as const).map(([k, label, Icon]) => (
           <Button key={k} variant={tab === k ? "default" : "outline"} size="sm" onClick={() => setTab(k)}>
             <Icon className="mr-1.5 h-4 w-4" />
             {label}
           </Button>
         ))}
+        <Button size="sm" variant={showHeatMap ? "default" : "outline"} onClick={() => setShowHeatMap((v) => !v)}>
+          <Activity className="mr-1.5 h-4 w-4" />
+          Mapa de calor
+        </Button>
       </div>
+
+      {showHeatMap && leads.length > 0 && (
+        <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+          <p className="font-semibold">Densidade empresarial ({leads.filter((l) => l.lat != null).length} com coordenadas)</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {buildHeatGrid(leads.filter((l) => l.lat != null && l.lng != null).map((l) => ({ lat: l.lat!, lng: l.lng!, weight: 1 }))).cells
+              .sort((a, b) => b.count - a.count)
+              .slice(0, 8)
+              .map((c, i) => (
+                <div key={i} className="rounded-lg border p-2">
+                  <div className="text-[10px] text-muted-foreground">Região {i + 1}</div>
+                  <div className="font-bold">{c.count} empresas</div>
+                  <div className="h-1.5 rounded-full bg-muted mt-1 overflow-hidden">
+                    <div className="h-full bg-primary" style={{ width: `${Math.round(c.intensity * 100)}%` }} />
+                  </div>
+                </div>
+              ))}
+          </div>
+          <p className="text-[10px] text-muted-foreground">Intensidade relativa à região mais densa. Use os filtros para refinar por nicho/categoria.</p>
+        </div>
+      )}
 
       {tab === "map" ? (
         <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
@@ -604,6 +682,50 @@ export function DiscoveryPage() {
                 ))}
               </select>
             </label>
+
+            <div className="space-y-1.5 pt-1">
+              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <input type="checkbox" checked={multiCityMode} onChange={(e) => setMultiCityMode(e.target.checked)} />
+                <span>Pesquisa multi-cidade</span>
+              </label>
+              {multiCityMode && (
+                <div className="space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <Input
+                      className="text-xs"
+                      placeholder="Adicionar cidade (ex: Curitiba)"
+                      value={multiCityInput}
+                      onChange={(e) => setMultiCityInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && multiCityInput.trim()) {
+                          e.preventDefault();
+                          if (!multiCities.includes(multiCityInput.trim())) setMultiCities((p) => [...p, multiCityInput.trim()]);
+                          setMultiCityInput("");
+                        }
+                      }}
+                    />
+                    <Button size="sm" type="button" onClick={() => {
+                      if (multiCityInput.trim() && !multiCities.includes(multiCityInput.trim())) {
+                        setMultiCities((p) => [...p, multiCityInput.trim()]);
+                        setMultiCityInput("");
+                      }
+                    }}>+</Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {multiCities.map((c) => (
+                      <span key={c} className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1">
+                        {c}
+                        <button type="button" onClick={() => setMultiCities((p) => p.filter((x) => x !== c))} className="hover:text-destructive">×</button>
+                      </span>
+                    ))}
+                  </div>
+                  <Button className="w-full h-9 font-bold text-xs" onClick={runMultiCity} disabled={busy || !multiCities.length}>
+                    {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Radar className="mr-2 h-3.5 w-3.5" />}
+                    Buscar em {multiCities.length} cidade(s)
+                  </Button>
+                </div>
+              )}
+            </div>
 
             <label className="block text-xs font-semibold text-foreground">
               Raio de busca (ao redor do centro)
@@ -648,10 +770,43 @@ export function DiscoveryPage() {
               />
             </label>
 
-            <label className="flex items-center gap-2 text-xs cursor-pointer">
-              <input type="checkbox" checked={expand} onChange={(e) => setExpand(e.target.checked)} />
-              <span>Expandir sinônimos e palavras-chave automaticamente</span>
+            <label className="block text-xs font-semibold text-foreground">
+              CNAE / Atividade econômica
+              <Input
+                className="mt-1"
+                value={cnaeQuery}
+                onChange={(e) => setCnaeQuery(e.target.value)}
+                placeholder="Código ou descrição (ex: 8640-2/02, laboratório)"
+              />
+              {cnaeQuery && (
+                <div className="mt-1 max-h-32 overflow-y-auto rounded-md border bg-background text-xs">
+                  {searchCnae(cnaeQuery).map((c) => (
+                    <button
+                      key={c.code}
+                      type="button"
+                      onClick={() => {
+                        if (!selectedCnaes.includes(c.code)) setSelectedCnaes((p) => [...p, c.code]);
+                        setCnaeQuery("");
+                      }}
+                      className="block w-full px-2 py-1 text-left hover:bg-muted"
+                    >
+                      <span className="font-mono text-[10px] text-muted-foreground">{c.code}</span> {c.description}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {selectedCnaes.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {selectedCnaes.map((code) => (
+                    <span key={code} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary font-medium flex items-center gap-1">
+                      {code}
+                      <button type="button" onClick={() => setSelectedCnaes((p) => p.filter((x) => x !== code))} className="hover:text-destructive">×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </label>
+
 
             {expand && terms.length > 1 && (
               <div className="flex flex-wrap gap-1">
@@ -703,6 +858,78 @@ export function DiscoveryPage() {
             onChange={(e) => setBulk(e.target.value)}
             placeholder={"Cole CNPJs, sites ou nomes de empresas (um por linha):\n11.222.333/0001-81\nwww.empresa.com.br\nPadaria Porto Alegre"}
           />
+          <div className="space-y-2">
+            <Input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const text = await file.text();
+                  const preview = parseSmartCsv(text);
+                  setImportPreview(preview);
+                  setImportMapping(preview.mapping);
+                  toast.success(`${preview.totalRows} linhas detectadas. Revise o mapeamento.`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Falha ao ler CSV");
+                  setImportPreview(null);
+                }
+                e.target.value = "";
+              }}
+            />
+            {importPreview && (
+              <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+                <p className="font-semibold">Mapeamento de colunas ({importPreview.totalRows} linhas)</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {importPreview.headers.map((h: string) => (
+                    <label key={h} className="flex items-center gap-1.5">
+                      <span className="truncate text-muted-foreground" title={h}>{h}</span>
+                      <select
+                        className="ml-auto rounded border bg-background px-1 py-0.5 text-xs"
+                        value={importMapping[h]}
+                        onChange={(e) => setImportMapping((p) => ({ ...p, [h]: e.target.value }))}
+                      >
+                        {Object.keys(CANONICAL_LABELS).map((f) => (
+                          <option key={f} value={f}>{CANONICAL_LABELS[f as CanonicalField]}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => {
+                    const rows = applyMapping(importPreview, importMapping as any);
+                    const valid = rows.filter((r) => validateImportedRow(r).ok);
+                    setLeads(valid.map((r, i) => ({
+                      key: `import_${i}`,
+                      name: r.name || r.company,
+                      categories: r.category ? [r.category] : [],
+                      category: r.category || "Comércio/Serviço",
+                      phones: r.phone ? [{ e164: r.phone, national: r.phone, ddd: "", type: "unknown" as const, whatsappLikely: false, sources: ["manual" as const], confirmed: false }] : [],
+                      emails: r.email ? [{ value: r.email, sources: ["manual" as const] }] : [],
+                      website: r.website,
+                      address: r.address,
+                      city: r.city,
+                      state: r.state,
+                      cep: r.cep,
+                      cnpj: r.cnpj,
+                      socials: {},
+                      sources: ["manual" as const],
+                      fieldSources: {},
+                      triggers: [],
+                      score: 50,
+                      reviews: [],
+                    })) as any);
+                    setImportPreview(null);
+                    toast.success(`${valid.length} registro(s) importado(s).`);
+                  }}>Importar</Button>
+                  <Button size="sm" variant="outline" onClick={() => setImportPreview(null)}>Cancelar</Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <Button onClick={runBulk} disabled={busy}>
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
             Processar lista de forma síncrona
@@ -960,11 +1187,60 @@ export function DiscoveryPage() {
               Salvar ficha completa
             </Button>
 
-            <Button size="sm" variant="ghost" onClick={csv}>
+            <Button size="sm" variant="outline" onClick={() => {
+              const name = prompt("Nome da pesquisa:");
+              if (!name) return;
+              const s = saveSearch({
+                name,
+                tenantId: app.tenantId || "default",
+                createdBy: (app as any).currentUserId || "anon",
+                params: {
+                  niches: niche.split(",").map((x) => x.trim()).filter(Boolean),
+                  cities: multiCities.length ? multiCities : [city],
+                  state,
+                  radiusKm,
+                  expand,
+                  contactFilter,
+                  cnaes: selectedCnaes,
+                },
+                shared: false,
+              });
+              toast.success(`Pesquisa "${s.name}" salva.`);
+            }}>
+              Salvar pesquisa
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportLeadsCsv(leads as any)}>
               <Download className="mr-1.5 h-4 w-4" />
-              CSV
+              CSV completo
             </Button>
           </div>
+
+          {compareMode && compareKeys.size >= 2 && (
+            <div className="rounded-xl border bg-card p-3 text-xs space-y-2 overflow-x-auto">
+              <div className="flex items-center justify-between">
+                <p className="font-semibold">Comparação ({compareKeys.size} empresas)</p>
+                <Button size="sm" variant="ghost" onClick={() => setCompareKeys(new Set())}>Limpar</Button>
+              </div>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b">
+                    <th className="py-1 text-left">Campo</th>
+                    {leads.filter((l) => compareKeys.has(l.key)).map((l) => <th key={l.key} className="py-1 text-left">{l.name}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {buildComparison(leads.filter((l) => compareKeys.has(l.key))).map((row) => (
+                    <tr key={row.field} className="border-b">
+                      <td className="py-1 font-medium">{row.field}</td>
+                      {row.values.map((v, i) => (
+                        <td key={i} className={`py-1 ${row.highlight ? "text-primary font-semibold" : ""}`}>{v ?? "—"}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Barra de Filtros Empresariais, Situação de Atualização e Ordenação */}
           <div className="flex flex-col gap-2.5 p-3 rounded-xl border bg-card/60 shadow-2xs">
@@ -1041,7 +1317,23 @@ export function DiscoveryPage() {
               )}
             </div>
 
-            {/* Linha 2: Filtros Empresariais e Ordenação */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-xs font-semibold text-muted-foreground mr-1">Contato/dados:</span>
+              {(["todos", "com_whatsapp", "com_email", "com_site", "com_cnpj", "com_telefone"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setContactFilter(f)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    contactFilter === f
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  {f === "todos" ? "Todos" : f === "com_whatsapp" ? "Com WhatsApp" : f === "com_email" ? "Com e-mail" : f === "com_site" ? "Com site" : f === "com_cnpj" ? "Com CNPJ" : "Com telefone"}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold text-muted-foreground mr-1">Porte e estrutura:</span>
@@ -1174,6 +1466,23 @@ export function DiscoveryPage() {
                           })
                         }
                       />
+                      {compareMode && (
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4 rounded border-gray-300 text-amber-500"
+                          checked={compareKeys.has(l.key)}
+                          onChange={() =>
+                            setCompareKeys((s) => {
+                              const n = new Set(s);
+                              if (n.has(l.key)) n.delete(l.key);
+                              else if (n.size < 3) n.add(l.key);
+                              else toast.info("Máximo de 3 empresas para comparação.");
+                              return n;
+                            })
+                          }
+                          title="Selecionar para comparação"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
@@ -1323,7 +1632,23 @@ export function DiscoveryPage() {
                         </div>
                       )}
 
-                      {/* E-mails Comercial vs Atendimento */}
+                      {/* Tags comerciais */}
+                      <div className="flex flex-wrap items-center gap-1 pt-1">
+                        {getAnnotation(app.tenantId || "default", l.key)?.tags?.map((t) => (
+                          <span key={t} className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary font-medium flex items-center gap-0.5">
+                            {t}
+                            <button type="button" onClick={() => removeTag(app.tenantId || "default", l.key, t)} className="hover:text-destructive">×</button>
+                          </span>
+                        ))}
+                        <select
+                          className="rounded border bg-background px-1 py-0.5 text-[10px]"
+                          value=""
+                          onChange={(e) => { if (e.target.value) addTag(app.tenantId || "default", l.key, e.target.value); }}
+                        >
+                          <option value="">+ tag</option>
+                          {SUGGESTED_TAGS.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                      </div>
                       {l.contactChannels?.commercialEmail && (
                         <div className="flex items-center gap-1.5 truncate">
                           <Mail className="h-3.5 w-3.5 text-blue-600 shrink-0" />

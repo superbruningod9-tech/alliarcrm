@@ -136,8 +136,8 @@ export async function getCompanyData(cnpj?: string, domain?: string, name?: stri
 
   if (targetUrl) {
     try {
-      const { crawlSite } = await import("./discovery/crawler");
-      const { record, diagnosis } = await crawlSite(targetUrl);
+      const { crawlSiteDeep } = await import("./discovery/crawler");
+      const { record, diagnosis } = await crawlSiteDeep(targetUrl, { maxPages: 4 });
       siteDiagnosis = diagnosis;
       if (record.phones) phones.push(...record.phones);
       if (record.whatsapp?.[0]) whatsapp = record.whatsapp[0];

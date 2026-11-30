@@ -11,5 +11,5 @@ export * from "./lookup";
 export * from "./cnpj-discovery";
 export * from "./enrichment";
 export * from "./smart-update";
-export { extractFromHtml, isSafePublicUrl, KEY_PATHS, crawlSite } from "./crawler";
+export { extractFromHtml, isSafePublicUrl, KEY_PATHS, crawlSite, crawlSiteDeep, isOfficialSiteCandidate, type DeepCrawlOptions, type DeepCrawlResult } from "./crawler";
 

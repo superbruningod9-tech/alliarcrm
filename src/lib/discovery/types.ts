@@ -96,6 +96,12 @@ export interface SiteDiagnosis {
   responseTimeMs?: number;
   status?: number;
   error?: string;
+  /** Deep crawl: contagem de páginas visitadas / URLs tentadas / links internos encontrados */
+  pagesVisited?: number;
+  urlsVisited?: string[];
+  internalLinksFound?: number;
+  sitemapFound?: boolean;
+  visitedPaths?: string[];
 }
 
 export interface ContactChannels {

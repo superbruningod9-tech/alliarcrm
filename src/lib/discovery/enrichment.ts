@@ -10,7 +10,7 @@ import type {
   SiteDiagnosis,
   SourceName,
 } from "./types";
-import { crawlSite } from "./crawler";
+import { crawlSiteDeep } from "./crawler";
 import { discoverAndVerifyCnpj } from "./cnpj-discovery";
 import { lookupCnpj } from "./receita";
 import { normalizeBrPhone } from "./phone";
@@ -319,10 +319,10 @@ export async function enrichSingleLead(
   let fiscalData: FiscalProfile | undefined = lead.fiscal;
   let identifiedCnpj: string | undefined = lead.cnpj || lead.fiscal?.cnpj;
 
-  // 1. Enriquecimento de Site (se tiver website)
+  // 1. Enriquecimento de Site (se tiver website) — deep crawl com sitemap/links internos
   if (lead.website) {
     try {
-      const crawlRes = await crawlSite(lead.website, 4);
+      const crawlRes = await crawlSiteDeep(lead.website, { maxPages: 4 });
       crawledDiagnosis = crawlRes.diagnosis;
       if (crawlRes.record.phones) newPhones.push(...crawlRes.record.phones);
       if (crawlRes.record.emails) newEmails.push(...crawlRes.record.emails);

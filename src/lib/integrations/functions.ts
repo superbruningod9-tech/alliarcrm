@@ -42,7 +42,7 @@ export const getIntegrationsOverview = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertMember(context as Ctx, data.tenantId);
 
-    const [gateways, meta, payments, events, providerSummaries] = await Promise.all([
+    const [gateways, meta, payments, events, providerSummaries, drive] = await Promise.all([
       Promise.all(
         GATEWAYS.map(async (provider) => {
           const integration = await getTenantIntegration(data.tenantId, provider).catch(() => null);
@@ -51,7 +51,8 @@ export const getIntegrationsOverview = createServerFn({ method: "POST" })
             id: provider,
             configured: Boolean(integration?.secret),
             secretHint: integration?.secretHint ?? null,
-            lastTestedAt: typeof config["lastTestedAt"] === "string" ? config["lastTestedAt"] : null,
+            lastTestedAt:
+              typeof config["lastTestedAt"] === "string" ? config["lastTestedAt"] : null,
             lastTestOk: typeof config["lastTestOk"] === "boolean" ? config["lastTestOk"] : null,
             config: {},
           };
@@ -61,6 +62,47 @@ export const getIntegrationsOverview = createServerFn({ method: "POST" })
       getTenantIntegration(data.tenantId, "payments").catch(() => null),
       countRecentEvents(data.tenantId, 24).catch(() => ({ total: 0, errors: 0, lastAt: null })),
       getProviderEventSummaries(data.tenantId, 24 * 7).catch(() => []),
+      (async () => {
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const db = supabaseAdmin as any;
+          const [personal, company] = await Promise.all([
+            db
+              .from("app_user_connections")
+              .select("account_email")
+              .eq("owner_kind", "user")
+              .eq("owner_id", (context as Ctx).userId)
+              .eq("connector_id", "google_drive")
+              .maybeSingle(),
+            db
+              .from("app_user_connections")
+              .select("account_email")
+              .eq("owner_kind", "tenant")
+              .eq("owner_id", data.tenantId)
+              .eq("connector_id", "google_drive")
+              .maybeSingle(),
+          ]);
+          return {
+            personal: personal.data?.account_email
+              ? { email: personal.data.account_email as string }
+              : personal.data
+                ? { email: null }
+                : null,
+            operational: company.data?.account_email
+              ? { email: company.data.account_email as string }
+              : company.data
+                ? { email: null }
+                : null,
+            configured: Boolean(
+              process.env["GOOGLE_DRIVE_APP_USER_CONNECTOR_CLIENT_API_KEY"] &&
+              process.env["LOVABLE_API_KEY"] &&
+              process.env["APP_USER_CONNECTION_KEY_SECRET"],
+            ),
+          };
+        } catch {
+          return { personal: null, operational: null, configured: false };
+        }
+      })(),
     ]);
     const metaConfig = (meta?.config ?? {}) as Record<string, any>;
     const paymentConfig = (payments?.config ?? {}) as Record<string, any>;
@@ -73,7 +115,8 @@ export const getIntegrationsOverview = createServerFn({ method: "POST" })
         pageAccessTokenConfigured: Boolean(process.env["META_PAGE_ACCESS_TOKEN"]),
         pageIds: Array.isArray(metaConfig["pageIds"]) ? (metaConfig["pageIds"] as string[]) : [],
         configured: Boolean(process.env["META_APP_SECRET"] && process.env["META_VERIFY_TOKEN"]),
-        lastTestedAt: typeof metaConfig["lastTestedAt"] === "string" ? metaConfig["lastTestedAt"] : null,
+        lastTestedAt:
+          typeof metaConfig["lastTestedAt"] === "string" ? metaConfig["lastTestedAt"] : null,
         lastTestOk: typeof metaConfig["lastTestOk"] === "boolean" ? metaConfig["lastTestOk"] : null,
       },
       payments: {
@@ -93,6 +136,11 @@ export const getIntegrationsOverview = createServerFn({ method: "POST" })
           "Conta MCC vinculada",
           "OAuth com escopo adwords",
         ],
+      },
+      drive: {
+        personal: drive.personal,
+        operational: drive.operational,
+        configured: drive.configured,
       },
       encryptionReady: isEncryptionReady(),
       events24h: events,

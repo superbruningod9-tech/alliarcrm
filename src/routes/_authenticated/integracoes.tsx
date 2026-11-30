@@ -137,6 +137,11 @@ interface Overview {
   };
   whatsapp: { configuredFromEnv: boolean };
   googleAds: { implemented: boolean; requires: string[] };
+  drive: {
+    personal: { email: string | null } | null;
+    operational: { email: string | null } | null;
+    configured: boolean;
+  };
   encryptionReady: boolean;
   events24h: { total: number; errors: number; lastAt: string | null };
   providerSummaries: ProviderSummary[];
@@ -307,10 +312,17 @@ function IntegracoesPage() {
     const gatewaysConfigured = configuredGateways;
     const metaOk = Boolean(overview?.meta.configured && (overview.meta.pageIds.length ?? 0) > 0);
     const waOk = Boolean(wa?.connected);
-    const connected = gatewaysConfigured + (metaOk ? 1 : 0) + (waOk ? 1 : 0);
+    const drivePersonalOk = Boolean(overview?.drive.personal);
+    const driveOperationalOk = Boolean(overview?.drive.operational);
+    const connected =
+      gatewaysConfigured +
+      (metaOk ? 1 : 0) +
+      (waOk ? 1 : 0) +
+      (drivePersonalOk ? 1 : 0) +
+      (driveOperationalOk ? 1 : 0);
     const withError = (overview?.events24h.errors ?? 0) > 0 ? 1 : 0;
-    const pending = 7 - connected; // 5 gateways + meta + whatsapp
-    return { connected, pending, withError, total: 8 }; // +google ads placeholder
+    const pending = 9 - connected; // 5 gateways + meta + whatsapp + drive pessoal + drive operacional
+    return { connected, pending, withError, total: 10 }; // +google ads placeholder
   }, [configuredGateways, overview, wa]);
 
   const copy = (text: string, label: string) => {
@@ -570,6 +582,16 @@ function IntegracoesPage() {
                   hint="Necessário para teste real e envio de portal."
                 />
                 <CheckItem
+                  ok={Boolean(overview?.drive.personal)}
+                  label={`Drive Pessoal ${overview?.drive.personal?.email ? `(${overview.drive.personal.email})` : ""}`}
+                  hint="Conta Google Drive individual do usuário. Conecte na aba Drive."
+                />
+                <CheckItem
+                  ok={Boolean(overview?.drive.operational)}
+                  label={`Drive Operacional ${overview?.drive.operational?.email ? `(${overview.drive.operational.email})` : ""}`}
+                  hint="Conta compartilhada da empresa. Admin conecta na aba Drive."
+                />
+                <CheckItem
                   ok={(overview?.events24h.errors ?? 0) === 0}
                   label="Sem erros de webhook nas últimas 24h"
                   hint="Verifique a aba Histórico para diagnóstico."
@@ -651,10 +673,16 @@ function IntegracoesPage() {
               />
               <CatalogCard
                 category="Armazenamento"
-                name="Google Drive"
-                status="Gerenciado na aba Drive"
-                tone="muted"
-                desc="Conexão existente do CRM. Use a aba Drive para gerenciar."
+                name="Google Drive (Pessoal + Operacional)"
+                status={
+                  overview?.drive.personal || overview?.drive.operational
+                    ? `${overview?.drive.personal ? "Pessoal ok" : "Pessoal pendente"} · ${overview?.drive.operational ? "Operacional ok" : "Operacional pendente"}`
+                    : overview?.drive.configured
+                      ? "Pronto para conectar"
+                      : "Configuração de ambiente pendente"
+                }
+                tone={overview?.drive.personal || overview?.drive.operational ? "ok" : "warn"}
+                desc="Conecte o Drive Pessoal (usuário) e o Drive Operacional (empresa/compartilhado). Requer GOOGLE_DRIVE_APP_USER_CONNECTOR_CLIENT_API_KEY, LOVABLE_API_KEY e APP_USER_CONNECTION_KEY_SECRET."
               />
               <CatalogCard
                 category="CRM / Dados"
@@ -1158,8 +1186,50 @@ function IntegracoesPage() {
           </section>
         </TabsContent>
 
-        <TabsContent value="drive">
-          <DriveConnect />
+        <TabsContent value="drive" className="space-y-4">
+          {!overview?.drive.configured && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <div>
+                <strong>Configuração de ambiente pendente para Google Drive.</strong> Para conectar
+                Drive Pessoal/Operacional, o servidor precisa de{" "}
+                <code className="rounded bg-muted px-1">
+                  GOOGLE_DRIVE_APP_USER_CONNECTOR_CLIENT_API_KEY
+                </code>
+                , <code className="rounded bg-muted px-1">LOVABLE_API_KEY</code> e{" "}
+                <code className="rounded bg-muted px-1">APP_USER_CONNECTION_KEY_SECRET</code>.
+              </div>
+            </div>
+          )}
+          <section className="rounded-lg border bg-card p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <HardDrive className="size-4 text-primary" />
+                  Google Drive — Pessoal e Operacional
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Status real das conexões por usuário (pessoal) e por empresa
+                  (operacional/compartilhado).
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Pill tone={overview?.drive.personal ? "ok" : "warn"}>
+                  Pessoal:{" "}
+                  {overview?.drive.personal
+                    ? (overview.drive.personal.email ?? "conectado")
+                    : "pendente"}
+                </Pill>
+                <Pill tone={overview?.drive.operational ? "ok" : "warn"}>
+                  Operacional:{" "}
+                  {overview?.drive.operational
+                    ? (overview.drive.operational.email ?? "conectado")
+                    : "pendente"}
+                </Pill>
+              </div>
+            </div>
+            <DriveConnect />
+          </section>
         </TabsContent>
         <TabsContent value="b2b" className="space-y-6">
           <B2BSettings />

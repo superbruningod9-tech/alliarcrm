@@ -21,6 +21,7 @@ import {
   QrCode,
   ShieldCheck,
   Building,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
@@ -157,6 +158,8 @@ function ProfilePage() {
       localStorage.setItem(`alliar:profile_extra:${user.id}`, JSON.stringify(extra));
 
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-avatar"] });
+      await queryClient.invalidateQueries({ queryKey: ["crm"] });
       await app.refresh();
       toast.success("Perfil público atualizado com sucesso!");
     } catch (err) {
@@ -359,6 +362,17 @@ function ProfilePage() {
                   placeholder="https://exemplo.com/sua-foto.jpg"
                   className="rounded-xl"
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setAvatarUrl("");
+                    toast.success("Foto removida. O avatar voltou ao fallback com iniciais.");
+                  }}
+                  className="shrink-0 rounded-xl"
+                >
+                  <Trash2 className="size-3.5 mr-1.5 text-muted-foreground" /> Remover foto
+                </Button>
                 <Button
                   type="button"
                   variant="outline"

@@ -46,7 +46,8 @@ import { beep } from "@/lib/rules";
 import { CompanySetup } from "./CompanySetup";
 import { TabTour } from "./TabTour";
 import { AiCopilot } from "./AiCopilot";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 
 export type NavItem = {
@@ -123,8 +124,26 @@ const TOUR = [
   ["⚙️ Do seu jeito", "Alterne entre Modo Solo e Modo Equipe no topo quando quiser. Explore o guia de cada aba pelo botão 'Guia deste módulo'."],
 ];
 
+function avatarInitials(name?: string): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return ((parts[0]![0] || "") + (parts[parts.length - 1]![0] || "")).toUpperCase();
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const app = useApp();
+  // Busca avatar do perfil diretamente (independente de tenant ativo)
+  const { user } = useAuth();
+  const profileAvatarQuery = useQuery({
+    queryKey: ["profile-avatar", user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data } = await supabase.from("profiles").select("avatar_url, display_name").eq("id", user?.id ?? "").maybeSingle();
+      return data;
+    },
+  });
+  const headerAvatar = profileAvatarQuery.data?.avatar_url || app.userAvatar || "";
   const nav = useNavigate();
   const queryClient = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -409,10 +428,12 @@ export function Shell({ children }: { children: ReactNode }) {
             title={`Acessar Meu Perfil (${app.userName})`}
           >
             <div className="size-6 sm:size-7 rounded-lg overflow-hidden bg-primary/10 grid place-items-center shrink-0 border border-primary/20">
-              {app.userAvatar ? (
-                <img src={app.userAvatar} alt="Foto de perfil" className="size-full object-cover" />
+              {headerAvatar ? (
+                <img src={headerAvatar} alt="Foto de perfil" className="size-full object-cover" />
               ) : (
-                <User className="size-3.5 text-primary" />
+                <span className="text-[10px] font-black uppercase text-primary select-none">
+                  {avatarInitials(app.userName)}
+                </span>
               )}
             </div>
             <span className="font-semibold text-foreground truncate max-w-[90px] sm:max-w-[140px] hidden xs:inline">

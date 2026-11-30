@@ -1,10 +1,19 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, no-empty */
 import { supabase } from "@/integrations/supabase/client";
 import { persistTicket, generateClientPortalLink } from "./alliar-modules";
 
 export interface WebhookLog {
   id: string;
   tenantId: string;
-  source: "meta_ads" | "google_ads" | "kiwify" | "hotmart" | "asaas" | "stripe" | "mercadopago" | "custom";
+  source:
+    | "meta_ads"
+    | "google_ads"
+    | "kiwify"
+    | "hotmart"
+    | "asaas"
+    | "stripe"
+    | "mercadopago"
+    | "custom";
   event: string;
   payload: Record<string, any>;
   status: "success" | "error" | "pending";
@@ -49,28 +58,30 @@ export interface IntegrationSettings {
 const SETTINGS_STORAGE_PREFIX = "alliar:integrations:";
 const LOGS_STORAGE_PREFIX = "alliar:webhook_logs:";
 
+// Nenhum segredo padrão: credenciais são configuradas por tenant no backend
+// (tabela integration_settings). Os campos abaixo são apenas preferências de UI.
 const DEFAULT_INTEGRATION_SETTINGS: IntegrationSettings = {
-  metaVerifyToken: "alliar_meta_token_secret_2026",
+  metaVerifyToken: "",
   metaLeadAdsActive: true,
-  googleAdsKey: "alliar_gads_key_2026",
-  googleAdsActive: true,
-  kiwifySecret: "kiwify_wh_sec_alliar",
-  kiwifyActive: true,
-  hotmartToken: "hotmart_tok_alliar",
-  hotmartActive: true,
-  asaasApiKey: "asaas_alliar_key",
-  asaasActive: true,
-  stripeWebhookSecret: "whsec_alliar_stripe",
-  stripeActive: true,
-  mercadoPagoToken: "mp_token_alliar",
-  mercadoPagoActive: true,
+  googleAdsKey: "",
+  googleAdsActive: false,
+  kiwifySecret: "",
+  kiwifyActive: false,
+  hotmartToken: "",
+  hotmartActive: false,
+  asaasApiKey: "",
+  asaasActive: false,
+  stripeWebhookSecret: "",
+  stripeActive: false,
+  mercadoPagoToken: "",
+  mercadoPagoActive: false,
   autoMoveToGanho: true,
   autoOpenPortalProject: true,
   autoSendPortalMagicLink: true,
   whatsappProvider: "meta_cloud",
   whatsappApiKey: "",
   whatsappPhoneNumberId: "",
-  whatsappInstanceUrl: "https://api.evolution-api.com",
+  whatsappInstanceUrl: "",
   whatsappInstanceToken: "",
 };
 
@@ -83,7 +94,10 @@ export function loadIntegrationSettings(tenantId: string): IntegrationSettings {
   return DEFAULT_INTEGRATION_SETTINGS;
 }
 
-export function saveIntegrationSettings(tenantId: string, settings: Partial<IntegrationSettings>): IntegrationSettings {
+export function saveIntegrationSettings(
+  tenantId: string,
+  settings: Partial<IntegrationSettings>,
+): IntegrationSettings {
   const current = loadIntegrationSettings(tenantId);
   const updated = { ...current, ...settings };
   try {
@@ -99,54 +113,14 @@ export function fetchWebhookLogs(tenantId: string): WebhookLog[] {
     if (raw) return JSON.parse(raw);
   } catch {}
 
-  // Dados iniciais de histórico para demonstração
-  const initialLogs: WebhookLog[] = [
-    {
-      id: "log-1",
-      tenantId,
-      source: "meta_ads",
-      event: "leadgen",
-      status: "success",
-      summary: "Lead 'Dra. Camila Siqueira' recebido via Instagram Ads (Campanha Odonto)",
-      payload: {
-        campaign_name: "Implantes Odonto BH - Nov 2026",
-        lead_name: "Dra. Camila Siqueira",
-        lead_phone: "31998765432",
-        lead_email: "camila@odontosiqueira.com.br",
-        form_id: "form_meta_88291",
-      },
-      createdAt: new Date(Date.now() - 15 * 60000).toISOString(),
-    },
-    {
-      id: "log-2",
-      tenantId,
-      source: "kiwify",
-      event: "order_approved",
-      status: "success",
-      summary: "Pagamento PIX R$ 2.500 aprovado (Cliente: Clínica Sorriso). Movido para Ganho e Pós-Venda aberto.",
-      payload: {
-        order_id: "kw_998124",
-        order_status: "paid",
-        payment_method: "pix",
-        amount: 2500,
-        customer: {
-          name: "Clínica Sorriso",
-          email: "financeiro@clinicasorriso.com.br",
-          mobile: "11988887777",
-        },
-      },
-      createdAt: new Date(Date.now() - 45 * 60000).toISOString(),
-    },
-  ];
-
-  try {
-    localStorage.setItem(`${LOGS_STORAGE_PREFIX}${tenantId}`, JSON.stringify(initialLogs));
-  } catch {}
-
-  return initialLogs;
+  // Sem dados fictícios: um tenant novo tem histórico vazio até receber eventos reais.
+  return [];
 }
 
-export function recordWebhookLog(tenantId: string, log: Omit<WebhookLog, "id" | "tenantId" | "createdAt">): WebhookLog {
+export function recordWebhookLog(
+  tenantId: string,
+  log: Omit<WebhookLog, "id" | "tenantId" | "createdAt">,
+): WebhookLog {
   const newLog: WebhookLog = {
     id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     tenantId,
@@ -163,7 +137,11 @@ export function recordWebhookLog(tenantId: string, log: Omit<WebhookLog, "id" | 
   return newLog;
 }
 
-export function getWebhookUrl(tenantId: string, endpoint: "meta_ads" | "google_ads" | "payment", gateway?: string): string {
+export function getWebhookUrl(
+  tenantId: string,
+  endpoint: "meta_ads" | "google_ads" | "payment",
+  gateway?: string,
+): string {
   const origin = typeof window !== "undefined" ? window.location.origin : "https://alliar.app";
   const t = encodeURIComponent(tenantId || "default");
   if (endpoint === "payment") {
@@ -189,7 +167,16 @@ export async function processPaymentWebhook(params: {
   orderId: string;
   paymentMethod?: string;
 }) {
-  const { tenantId, gateway, customerName, customerPhone, customerEmail, amount, orderId, paymentMethod = "PIX" } = params;
+  const {
+    tenantId,
+    gateway,
+    customerName,
+    customerPhone,
+    customerEmail,
+    amount,
+    orderId,
+    paymentMethod = "PIX",
+  } = params;
   const settings = loadIntegrationSettings(tenantId);
 
   // 1. Encontra ou cria lead
@@ -200,9 +187,12 @@ export async function processPaymentWebhook(params: {
       .select("id, contact_id, contacts(name, phone)")
       .eq("tenant_id", tenantId);
 
-    const match = existingLeads?.find((l: any) =>
-      l.contacts?.name?.toLowerCase().includes(customerName.toLowerCase()) ||
-      (customerPhone && l.contacts?.phone && l.contacts.phone.replace(/\D/g, "") === customerPhone.replace(/\D/g, ""))
+    const match = existingLeads?.find(
+      (l: any) =>
+        l.contacts?.name?.toLowerCase().includes(customerName.toLowerCase()) ||
+        (customerPhone &&
+          l.contacts?.phone &&
+          l.contacts.phone.replace(/\D/g, "") === customerPhone.replace(/\D/g, "")),
     );
 
     if (match) {

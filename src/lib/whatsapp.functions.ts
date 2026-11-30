@@ -18,7 +18,7 @@ export const waStatus = createServerFn({ method: "POST" })
     try {
       const { waGateway } = await import("./whatsapp.server");
       const p = await waGateway(
-        "/phone_number?fields=display_phone_number,verified_name,quality_rating,platform_type"
+        "/phone_number?fields=display_phone_number,verified_name,quality_rating,platform_type",
       );
       return {
         connected: true,
@@ -44,7 +44,7 @@ export const waTemplates = createServerFn({ method: "POST" })
     try {
       const { waGateway } = await import("./whatsapp.server");
       const r = await waGateway(
-        "/message_templates?fields=name,status,language,components&limit=50"
+        "/message_templates?fields=name,status,language,components&limit=50",
       );
       return {
         templates: (r.data ?? []).map(
@@ -58,7 +58,7 @@ export const waTemplates = createServerFn({ method: "POST" })
             status: t.status,
             language: t.language,
             body: t.components?.find((c) => c.type === "BODY")?.text ?? "",
-          })
+          }),
         ) as { name: string; status: string; language: string; body: string }[],
         error: null as string | null,
       };
@@ -120,7 +120,7 @@ export const waSend = createServerFn({ method: "POST" })
     };
 
     const waUrl = `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(
-      data.text || ""
+      data.text || "",
     )}`;
 
     // Try Meta Cloud Gateway if API key is provided
@@ -255,4 +255,64 @@ export const waReceive = createServerFn({ method: "POST" })
       .eq("id", data.leadId);
 
     return { ok: true, error: null };
+  });
+
+const TestSendInput = z.object({
+  tenantId: z.string().uuid(),
+  phone: z.string().trim().min(8).max(20),
+  text: z.string().trim().min(1).max(1000),
+});
+
+/**
+ * Teste real de envio pelo WhatsApp Cloud API. Diferente do simulador antigo,
+ * retorna exatamente o que o provedor respondeu — nunca um sucesso fictício.
+ * Restrito a administradores do tenant e disponível apenas quando a integração
+ * está configurada no ambiente.
+ */
+export const waTestSend = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => TestSendInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin, error: adminError } = await context.supabase.rpc("is_tenant_admin", {
+      t: data.tenantId,
+    });
+    if (adminError || !isAdmin) {
+      return { ok: false, error: "Somente administradores podem enviar testes" };
+    }
+
+    if (!process.env["WHATSAPP_API_KEY"] || !process.env["LOVABLE_API_KEY"]) {
+      return {
+        ok: false,
+        error:
+          "WhatsApp Cloud API não configurado no servidor (WHATSAPP_API_KEY / LOVABLE_API_KEY).",
+      };
+    }
+
+    const phone = toE164(data.phone);
+    if (!phone || phone.length < 10) {
+      return { ok: false, error: "Telefone inválido. Informe DDD + número." };
+    }
+
+    try {
+      const { waGateway } = await import("./whatsapp.server");
+      const response = await waGateway("/messages", {
+        method: "POST",
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: phone,
+          type: "text",
+          text: { body: data.text },
+        }),
+      });
+      return {
+        ok: true,
+        messageId: response?.messages?.[0]?.id ?? null,
+        error: null,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : "Falha ao enviar pelo provedor",
+      };
+    }
   });

@@ -26,7 +26,7 @@ import {
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
 import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
-import { parseSmartCsv, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
+import { parseSmartCsv, parseSmartFile, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
 import { exportLeadsCsv } from "@/lib/discovery/export-leads";
 import { buildComparison } from "@/lib/discovery/lead-comparison";
 import { buildHeatGrid } from "@/lib/discovery/heat-map";
@@ -861,13 +861,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <div className="space-y-2">
             <Input
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,.xlsx,.xls,text/csv"
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
                 try {
-                  const text = await file.text();
-                  const preview = parseSmartCsv(text);
+                  const preview = await parseSmartFile(file);
                   setImportPreview(preview);
                   setImportMapping(preview.mapping);
                   toast.success(`${preview.totalRows} linhas detectadas. Revise o mapeamento.`);

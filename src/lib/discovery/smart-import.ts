@@ -106,12 +106,30 @@ export function applyMapping(
       if (val && !out[field]) out[field] = val;
     }
     // fallback name <- company
-    if (!out.name && out.company) out.name = out.company;
-    if (!out.company && out.name) out.company = out.name;
+    if (!out["name"] && out["company"]) out["name"] = out["company"];
+    if (!out["company"] && out["name"]) out["company"] = out["name"];
     return out as Record<CanonicalField, string>;
-  }).filter((r) => (r.name || r.company)?.trim());
+  }).filter((r) => (r["name"] || r["company"])?.trim());
 }
 
+export async function parseSmartFile(file: File): Promise<SmartImportPreview> {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".csv") || name.endsWith(".txt")) {
+    const text = await file.text();
+    return parseSmartCsv(text);
+  }
+  if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+    const XLSX: any = await import("xlsx");
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array" });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+    const headers: string[] = rows.length ? Object.keys(rows[0]) : [];
+    const csv = [headers.join(","), ...rows.map((r: any) => headers.map((h: string) => `"${String(r[h] ?? "").replace(/"/g, '""')}"`).join(","))].join("\n");
+    return parseSmartCsv(csv);
+  }
+  throw new Error("Formato não suportado. Use CSV ou XLSX.");
+}
 export function validateImportedRow(row: Record<CanonicalField, string>): { ok: boolean; issues: string[] } {
   const issues: string[] = [];
   if (!(row.name || row.company)?.trim()) issues.push("sem nome");

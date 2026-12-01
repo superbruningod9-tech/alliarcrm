@@ -183,6 +183,7 @@ export interface DiscoverAreaStats {
     receita: number;
     serper?: number;
     firecrawl?: number;
+    nominatim?: number;
   };
   hasGoogleKey: boolean;
   paidUsed?: boolean;
@@ -412,6 +413,18 @@ export const discoverArea = createServerFn({ method: "POST" })
       console.warn("[Discovery] Falha no OSM:", e instanceof Error ? e.message : e);
     }
 
+    // 5b. Nominatim (gratuito) - complemento importante quando Overpass falha ou retorna pouco
+    let nominatimRecords: any[] = [];
+    try {
+      const nomQueries = Array.from(new Set([keywords[0], keywords[1], niche.label].filter(Boolean))).slice(0, 2);
+      for (const q of nomQueries) {
+        const found = await searchNominatim(String(q), city, bbox, 40);
+        nominatimRecords.push(...found);
+      }
+    } catch (e) {
+      console.warn("[Discovery] Falha no Nominatim:", e instanceof Error ? e.message : e);
+    }
+
     // 5.1 Provedores pagos OPCIONAIS — somente com autorização explícita e chave salva no backend
     let serperRecords: any[] = [];
     const firecrawlRecords: any[] = [];
@@ -580,12 +593,13 @@ export const discoverArea = createServerFn({ method: "POST" })
 
     // 9. Log obrigatório no console do servidor
     console.log(
-      `[Discovery] Busca "${keywords.slice(0, 2).join(", ")}" em ${city}${neighborhood ? ` (${neighborhood})` : ""}: OSM=${osmRecords.length}, GooglePlaces=${placesRecords.length}, WebPresenca=${webEnrichedCount}, BrasilAPI=${fiscalRecords.length} (GoogleKeyAtiva: ${Boolean(resolvedGoogleKey)})`,
+      `[Discovery] Busca "${keywords.slice(0, 2).join(", ")}" em ${city}${neighborhood ? ` (${neighborhood})` : ""}: OSM=${osmRecords.length}, Nominatim=${nominatimRecords.length}, GooglePlaces=${placesRecords.length}, WebPresenca=${webEnrichedCount}, BrasilAPI=${fiscalRecords.length} (GoogleKeyAtiva: ${Boolean(resolvedGoogleKey)})`,
     );
 
     // 10. Filtragem por polígono (se desenhado ou limite administrativo) e fusão com deduplicação, identidade de redes e diversidade
     const allRaw = [
       ...osmRecords,
+      ...nominatimRecords,
       ...placesRecords,
       ...fiscalRecords,
       ...serperRecords,
@@ -663,6 +677,7 @@ export const discoverArea = createServerFn({ method: "POST" })
           receita: fiscalRecords.length,
           serper: serperRecords.length,
           firecrawl: firecrawlRecords.length,
+          nominatim: nominatimRecords.length,
         },
         hasGoogleKey: Boolean(resolvedGoogleKey),
         paidUsed: Boolean(serperRecords.length || firecrawlRecords.length),
@@ -1881,7 +1896,8 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
           duplicatesIgnored: Math.max(0, allRaw.length - leads.length),
           sources: {
             googlePlaces: allRaw.filter((r) => r.source === "google_maps").length,
-            osm: allRaw.filter((r) => r.source === "osm" || r.source === "nominatim").length,
+            osm: allRaw.filter((r) => r.source === "osm").length,
+            nominatim: allRaw.filter((r) => r.source === "nominatim").length,
             web: allRaw.filter((r) => r.source === "site").length,
             receita: allRaw.filter((r) => r.source === "receita").length,
             serper: allRaw.filter((r) => r.source === "serper").length,

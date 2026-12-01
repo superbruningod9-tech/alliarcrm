@@ -1280,16 +1280,31 @@ export function DiscoveryPage() {
             empresa(s) com coordenadas
           </p>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span>Mapa base: OpenStreetMap (sem chave).</span>
+            <div className="flex gap-1">
+              {([
+                ["pan", "Mover"],
+                ["circle", "Raio"],
+                ["polygon", "Polígono"],
+              ] as const).map(([m, l]) => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant={mode === m ? "default" : "outline"}
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => setMode(m)}
+                >
+                  {l}
+                </Button>
+              ))}
+            </div>
             <Button
               size="sm"
               variant={mapProvider === "carto" ? "default" : "outline"}
+              className="h-7 px-2 text-[11px]"
               onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
               title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap."
             >
-              {mapProvider === "carto"
-                ? "CARTO ativo (voltar ao OSM)"
-                : "Camada visual CARTO (opcional)"}
+              {mapProvider === "carto" ? "CARTO (voltar OSM)" : "CARTO opcional"}
             </Button>
           </div>
         </div>

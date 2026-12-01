@@ -63,9 +63,10 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
     for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + size.h) / TILE); ty++) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
+      const sub = ["a", "b", "c"][Math.abs(wx + ty) % 3];
       const tileUrl = tileProvider === "carto"
-        ? `https://a.basemaps.cartocdn.com/light_all/${view.z}/${wx}/${ty}.png`
-        : `https://tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
+        ? `https://${sub}.basemaps.cartocdn.com/light_all/${view.z}/${wx}/${ty}.png`
+        : `https://${sub}.tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
       tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: tileUrl });
     }
 
@@ -105,9 +106,20 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
         onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp}
         onWheel={(e) => setView((v) => ({ ...v, z: Math.min(18, Math.max(4, v.z + (e.deltaY < 0 ? 1 : -1))) }))}>
         {tiles.map((t) => (
-          <img key={t.key} src={t.url} alt="" draggable={false} loading="lazy" referrerPolicy="strict-origin-when-cross-origin"
-            onError={() => onTileError?.()}
-            className="absolute" style={{ left: t.x, top: t.y, width: TILE, height: TILE }} />
+          <img
+            key={t.key}
+            src={t.url}
+            alt=""
+            draggable={false}
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
+              onTileError?.();
+            }}
+            className="absolute bg-muted/30"
+            style={{ left: t.x, top: t.y, width: TILE, height: TILE }}
+          />
         ))}
         <svg className="absolute inset-0 pointer-events-none" width={size.w} height={size.h}>
           {circle && <circle cx={circle.x} cy={circle.y} r={circle.r} fill="rgba(99,102,241,.18)" stroke="#6366f1" strokeWidth={2} />}

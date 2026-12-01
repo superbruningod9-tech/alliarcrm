@@ -1677,6 +1677,17 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
               } catch { /* ignore */ }
             })());
 
+            // Nominatim - complemento textual gratuito (1 consulta por bairro)
+            sourceJobs.push((async () => {
+              try {
+                const q = `${(freeTerms[0] || data.niches[0] || "").trim()} ${neighborhood}`.trim();
+                if (q) {
+                  const nom = await searchNominatim(q, data.city, bbox, 30);
+                  for (const r of nom) pushLocal(r);
+                }
+              } catch { /* ignore */ }
+            })());
+
             // Google Places - quadrantes com termos
             if (resolvedGoogleKey) {
               sourceJobs.push((async () => {

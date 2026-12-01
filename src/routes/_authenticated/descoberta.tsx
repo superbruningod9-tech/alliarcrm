@@ -1566,11 +1566,11 @@ export function DiscoveryPage() {
             </Button>
           </div>
 
-          {osmNeighborhoods.length > 0 && (
+          {(osmNeighborhoods.length > 0 || selectedNeighborhoods.size > 0) && (
             <div className="rounded-lg border bg-muted/20 p-2.5 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-[11px] font-semibold">
-                  Bairros reais (OSM) — selecione para busca por área
+                  Bairros selecionados para busca ({selectedNeighborhoods.size})
                 </p>
                 <Button
                   size="sm"

@@ -87,8 +87,18 @@ type Settings = {
   tourDone: boolean;
 };
 
+const tenantStorageKey = (uid: string) => `alliar:active_tenant:${uid}`;
+const readStoredTenant = (uid?: string | null) => {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    return localStorage.getItem(tenantStorageKey(uid));
+  } catch {
+    return null;
+  }
+};
+
 function useStateData() {
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
   const query = useQueryClient();
   const [tenantId, setTenant] = useState<string | null>(null);
   const [selected, select] = useState<string | null>(null);
@@ -100,15 +110,54 @@ function useStateData() {
 
   const tenants = useQuery({
     queryKey: ['tenants', user?.id],
-    enabled: !!user,
+    enabled: ready && !!user?.id,
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
+    retry: 2,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const { data, error } = await supabase.from('tenants').select('*').order('created_at');
       if (error) throw error;
-      return data;
+      return data ?? [];
     },
   });
 
-  const active = tenantId ?? tenants.data?.[0]?.id ?? null;
+  // Resolve active tenant synchronously to avoid "create company" flashes.
+  useEffect(() => {
+    if (!user?.id) return;
+    const stored = readStoredTenant(user.id);
+    if (stored) setTenant((prev) => prev ?? stored);
+  }, [user?.id]);
+
+  const active = (() => {
+    if (tenants.data && tenants.data.length > 0) {
+      if (tenantId && tenants.data.some((t) => t.id === tenantId)) return tenantId;
+      const stored = readStoredTenant(user?.id);
+      if (stored && tenants.data.some((t) => t.id === stored)) return stored;
+      return tenants.data[0]!.id;
+    }
+    // While tenants are loading, keep stored selection to avoid onboarding flash.
+    if (tenants.isPending && tenantId) return tenantId;
+    return null;
+  })();
+
+  useEffect(() => {
+    if (!tenants.data || !user?.id || tenants.data.length === 0) return;
+    if (tenantId && tenants.data.some((t) => t.id === tenantId)) return;
+    const stored = readStoredTenant(user.id);
+    const fallback = stored && tenants.data.some((t) => t.id === stored) ? stored : tenants.data[0]!.id;
+    setTenant(fallback);
+  }, [tenants.data, tenantId, user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || !active) return;
+    if (tenants.data && !tenants.data.some((t) => t.id === active)) return;
+    try {
+      localStorage.setItem(tenantStorageKey(user.id), active);
+    } catch {
+      /* ignore */
+    }
+  }, [user?.id, active, tenants.data]);
 
   // Carrega Chamados e Indicações quando o tenant ativo mudar
   useEffect(() => {
@@ -119,9 +168,14 @@ function useStateData() {
     void fetchReferrals(active).then((r) => setReferrals(r));
   }, [active]);
 
+  const tenantAccessible = !!active && !!tenants.data?.some((t) => t.id === active);
   const state = useQuery({
     queryKey: ['crm', user?.id, active],
-    enabled: !!active && !!user,
+    enabled: ready && !!user?.id && tenantAccessible,
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
+    retry: 1,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       if (!active || !user) throw Error('Empresa necessária');
       const results = await Promise.all([
@@ -201,7 +255,10 @@ function useStateData() {
   }, [settings.palette, settings.theme]);
 
   async function refresh() {
-    await query.invalidateQueries({ queryKey: ['crm', user?.id, active] });
+    await Promise.all([
+      query.invalidateQueries({ queryKey: ['tenants', user?.id] }),
+      active ? query.invalidateQueries({ queryKey: ['crm', user?.id, active] }) : Promise.resolve(),
+    ]);
     if (active) {
       const [t, r] = await Promise.all([fetchSupportTickets(active), fetchReferrals(active)]);
       setTickets(t);
@@ -533,13 +590,14 @@ function useStateData() {
     select,
     tenantId: active,
     tenants: tenants.data ?? [],
+    noTenants: (tenants.data?.length ?? 0) === 0 && !tenants.isPending && !tenants.isError,
     switchTenant: (id: string) => {
       select(null);
       setTenant(id);
     },
     isAdmin,
-    loading: tenants.isPending || (!!active && state.isPending),
-    error: tenants.error ?? state.error,
+    loading: !ready || tenants.isPending || (tenantAccessible && state.isPending),
+    error: tenants.error ?? (tenantAccessible ? state.error : null),
     refresh,
     stages: state.data?.stages ?? [],
     members: state.data?.members ?? [],

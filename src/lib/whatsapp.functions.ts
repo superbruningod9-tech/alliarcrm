@@ -3,6 +3,31 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { toE164 } from "./whatsapp";
 
+export type InboxChannel = "whatsapp" | "instagram" | "facebook";
+
+const CHANNEL_LABEL: Record<InboxChannel, string> = {
+  whatsapp: "WhatsApp",
+  instagram: "Instagram",
+  facebook: "Facebook",
+};
+
+function metaToken(channel: InboxChannel) {
+  if (channel === "instagram") return process.env["INSTAGRAM_ACCESS_TOKEN"] || process.env["META_PAGE_ACCESS_TOKEN"] || "";
+  if (channel === "facebook") return process.env["FACEBOOK_PAGE_ACCESS_TOKEN"] || process.env["META_PAGE_ACCESS_TOKEN"] || "";
+  return "";
+}
+
+async function insertInboxMessage(supabaseAdmin: any, row: Record<string, unknown>) {
+  const attempt = await insertInboxMessage(supabaseAdmin,row);
+  if (!attempt.error) return attempt;
+  const msg = String(attempt.error.message || "");
+  if (msg.includes("channel") || msg.includes("external_contact_id") || msg.includes("sender_name") || msg.includes("metadata")) {
+    const { channel: _c, external_contact_id: _e, sender_name: _s, metadata: _m, ...legacy } = row as any;
+    return supabaseAdmin.from("whatsapp_messages").insert(legacy);
+  }
+  return attempt;
+}
+
 export const waStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
@@ -74,6 +99,7 @@ const SendInput = z.object({
   tenantId: z.string().uuid(),
   leadId: z.string().uuid(),
   text: z.string().trim().max(4000).optional(),
+  channel: z.enum(["whatsapp", "instagram", "facebook"]).default("whatsapp"),
   template: z
     .object({
       name: z.string().max(512),
@@ -97,8 +123,9 @@ export const waSend = createServerFn({ method: "POST" })
 
     if (error || !lead) return { ok: false, error: "Negócio não encontrado" };
     const rawPhone = lead.contacts?.phone ?? "";
-    const phone = toE164(rawPhone);
-    if (!phone || phone.length < 10) {
+    const channel = data.channel;
+    const phone = channel === "whatsapp" ? toE164(rawPhone) : rawPhone;
+    if (channel === "whatsapp" && (!phone || phone.length < 10)) {
       return { ok: false, error: "O contato não tem telefone válido com DDD cadastrado" };
     }
     if (!data.text && !data.template) return { ok: false, error: "Mensagem vazia" };
@@ -112,19 +139,21 @@ export const waSend = createServerFn({ method: "POST" })
     const row = {
       tenant_id: data.tenantId,
       lead_id: data.leadId,
-      phone,
+      phone: phone || "sem-identificador",
+      channel,
       direction: "out",
       kind: data.template ? "template" : "text",
       body: messageText,
       sent_by: context.userId,
     };
 
-    const waUrl = `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(
-      data.text || ""
-    )}`;
+    const waUrl =
+      channel === "whatsapp"
+        ? `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(data.text || "")}`
+        : null;
 
-    // Try Meta Cloud Gateway if API key is provided
-    if (process.env["WHATSAPP_API_KEY"] && process.env["LOVABLE_API_KEY"]) {
+    // WhatsApp: Meta Cloud Gateway if configured
+    if (channel === "whatsapp" && process.env["WHATSAPP_API_KEY"] && process.env["LOVABLE_API_KEY"]) {
       try {
         const { waGateway, processPending } = await import("./whatsapp.server");
         const body = data.template
@@ -160,7 +189,7 @@ export const waSend = createServerFn({ method: "POST" })
           body: JSON.stringify(body),
         });
 
-        await supabaseAdmin.from("whatsapp_messages").insert({
+        await insertInboxMessage(supabaseAdmin,{
           ...row,
           wa_id: r.messages?.[0]?.id ?? null,
           status: "accepted",
@@ -185,9 +214,58 @@ export const waSend = createServerFn({ method: "POST" })
       }
     }
 
+    // Instagram/Facebook: send through Meta Graph API when configured.
+    if (channel === "instagram" || channel === "facebook") {
+      const token = metaToken(channel);
+      if (!token) {
+        return {
+          ok: false,
+          error: `${CHANNEL_LABEL[channel]} não configurado. Conecte a conta na Central de Integrações para enviar mensagens.`,
+        };
+      }
+      const recipientId = (lead.contacts as { external_contact_id?: string | null } | null)?.external_contact_id || phone;
+      if (!recipientId) {
+        return { ok: false, error: `Contato sem identificador ${CHANNEL_LABEL[channel]}.` };
+      }
+      try {
+        const endpoint = channel === "instagram"
+          ? "https://graph.facebook.com/v21.0/me/messages"
+          : "https://graph.facebook.com/v21.0/me/messages";
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            messaging_type: "RESPONSE",
+            recipient: { id: recipientId },
+            message: { text: messageText },
+          }),
+        });
+        const json = await res.json().catch(() => ({} as any));
+        if (!res.ok) {
+          return { ok: false, error: json?.error?.message || `Falha ao enviar no ${CHANNEL_LABEL[channel]}` };
+        }
+        await insertInboxMessage(supabaseAdmin,{
+          ...row,
+          wa_id: json?.message_id ?? null,
+          status: "accepted",
+          external_contact_id: recipientId,
+        });
+        await supabaseAdmin.from("lead_events").insert({
+          tenant_id: data.tenantId,
+          lead_id: data.leadId,
+          kind: "whatsapp",
+          text: `${CHANNEL_LABEL[channel]}: ${messageText}`,
+        });
+        await supabaseAdmin.from("leads").update({ updated_at: new Date().toISOString() }).eq("id", data.leadId);
+        return { ok: true, waUrl: null, mode: "api", error: null };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : `Falha ao enviar no ${CHANNEL_LABEL[channel]}` };
+      }
+    }
+
     // Direct CRM sync: persist directly in Supabase so it appears in the conversation,
     // updates the timeline and customer's last contact date.
-    const { error: insErr } = await supabaseAdmin.from("whatsapp_messages").insert({
+    const { error: insErr } = await insertInboxMessage(supabaseAdmin,{
       ...row,
       status: "delivered",
       error: null,
@@ -215,6 +293,7 @@ const ReceiveInput = z.object({
   tenantId: z.string().uuid(),
   leadId: z.string().uuid(),
   text: z.string().trim().min(1).max(4000),
+  channel: z.enum(["whatsapp", "instagram", "facebook"]).default("whatsapp"),
 });
 
 export const waReceive = createServerFn({ method: "POST" })
@@ -232,10 +311,11 @@ export const waReceive = createServerFn({ method: "POST" })
     const phone = toE164(lead.contacts?.phone ?? "");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    await supabaseAdmin.from("whatsapp_messages").insert({
+    await insertInboxMessage(supabaseAdmin,{
       tenant_id: data.tenantId,
       lead_id: data.leadId,
       phone: phone || "55",
+      channel: data.channel,
       direction: "in",
       kind: "text",
       body: data.text,
@@ -246,7 +326,7 @@ export const waReceive = createServerFn({ method: "POST" })
       tenant_id: data.tenantId,
       lead_id: data.leadId,
       kind: "whatsapp",
-      text: `Cliente respondeu no WhatsApp: ${data.text}`,
+      text: `${CHANNEL_LABEL[data.channel]} (cliente): ${data.text}`,
     });
 
     await supabaseAdmin

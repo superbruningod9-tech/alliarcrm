@@ -5,6 +5,7 @@ export interface UserApiKeys {
   googlePlacesKey?: string;
   apolloKey?: string;
   serperKey?: string;
+  firecrawlKey?: string;
 
   // Inteligência Artificial
   geminiKey?: string;
@@ -85,6 +86,27 @@ export const API_RECOMMENDATIONS: ApiProviderRecommendation[] = [
     url: "https://app.apollo.io/#/settings/integrations/api",
     freeTier: "Plano Free inclui créditos mensais para enriquecimento",
   },
+  {
+    id: "serperKey",
+    category: "b2b",
+    name: "Serper (Google Maps/Search)",
+    badge: "Recomendado",
+    description:
+      "Busca Google Maps e Search para encontrar empresas com telefone, site e avaliações. Cobrança por uso após créditos grátis.",
+    url: "https://serper.dev/api-key",
+    freeTier:
+      "2.500 consultas grátis no cadastro; depois cobrança por consulta (créditos). Cada cliente usa sua própria chave.",
+  },
+  {
+    id: "firecrawlKey",
+    category: "b2b",
+    name: "Firecrawl (Scrape de sites)",
+    badge: "Recomendado",
+    description:
+      "Extrai e-mails, WhatsApp e contatos de sites oficiais com maior confiabilidade que scrape simples.",
+    url: "https://www.firecrawl.dev/",
+    freeTier: "Plano gratuito com limite mensal; planos pagos por uso.",
+  },
 ];
 
 const STORAGE_PREFIX = "alliar:byok_keys:";
@@ -100,7 +122,7 @@ export async function loadUserApiKeys(userId: string, tenantId?: string): Promis
   try {
     const raw = localStorage.getItem(`${STORAGE_PREFIX}${userId}`);
     if (raw) Object.assign(defaults, JSON.parse(raw));
-  } catch {}
+  } catch { /* ignore */ }
 
   // 2. Sincroniza com o Supabase (tabela b2b_connections) se disponível
   try {
@@ -113,13 +135,15 @@ export async function loadUserApiKeys(userId: string, tenantId?: string): Promis
       for (const row of data) {
         if (row.provider === "google_places") defaults.googlePlacesKey = row.key_ciphertext;
         if (row.provider === "apollo") defaults.apolloKey = row.key_ciphertext;
+        if (row.provider === "serper") defaults.serperKey = row.key_ciphertext;
+        if (row.provider === "firecrawl") defaults.firecrawlKey = row.key_ciphertext;
         if (row.provider === "gemini") defaults.geminiKey = row.key_ciphertext;
         if (row.provider === "openai") defaults.openaiKey = row.key_ciphertext;
         if (row.provider === "groq") defaults.groqKey = row.key_ciphertext;
         if (row.provider === "whatsapp_api") defaults.whatsappApiKey = row.key_ciphertext;
       }
     }
-  } catch {}
+  } catch { /* ignore */ }
 
   return defaults;
 }
@@ -130,7 +154,7 @@ export async function loadUserApiKeys(userId: string, tenantId?: string): Promis
 export async function saveUserApiKeys(
   userId: string,
   tenantId: string,
-  keys: Partial<UserApiKeys>
+  keys: Partial<UserApiKeys>,
 ): Promise<UserApiKeys> {
   if (!userId) throw new Error("Usuário não autenticado");
 
@@ -140,13 +164,15 @@ export async function saveUserApiKeys(
 
   try {
     localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(updated));
-  } catch {}
+  } catch { /* ignore */ }
 
   // Salva no banco de dados Supabase para persistência definitiva entre computadores e logins
   if (tenantId) {
     const entries: { provider: string; key: string | undefined }[] = [
       { provider: "google_places", key: keys.googlePlacesKey },
       { provider: "apollo", key: keys.apolloKey },
+      { provider: "serper", key: keys.serperKey },
+      { provider: "firecrawl", key: keys.firecrawlKey },
       { provider: "gemini", key: keys.geminiKey },
       { provider: "openai", key: keys.openaiKey },
       { provider: "groq", key: keys.groqKey },
@@ -164,7 +190,7 @@ export async function saveUserApiKeys(
               .eq("user_id", userId)
               .eq("tenant_id", tenantId)
               .eq("provider", item.provider);
-          } catch {}
+          } catch { /* ignore */ }
         } else {
           // Insere/atualiza chave
           try {

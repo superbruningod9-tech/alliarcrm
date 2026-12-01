@@ -40,6 +40,7 @@ import {
 import { PageHeader } from "@/components/alliar/Shell";
 import { B2BSettings } from "@/components/alliar/B2BSettings";
 import { B2BDashboard } from "@/components/alliar/B2BDashboard";
+import { LeadIngestApiCard } from "@/components/alliar/LeadIngestApiCard";
 import { DriveConnect } from "@/components/alliar/DriveConnect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -184,10 +185,14 @@ function IntegracoesPage() {
       </PageHeader>
 
       <Tabs defaultValue="pagamentos" className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted/50 p-1 sm:grid-cols-6">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted/50 p-1 sm:grid-cols-4 lg:grid-cols-7">
           <TabsTrigger value="b2b" className="min-w-0 text-xs">
             <Layers className="mr-1.5 size-3.5" />
             B2B & CSV
+          </TabsTrigger>
+          <TabsTrigger value="api" className="text-xs">
+            <Key className="mr-1.5 size-3.5" />
+            API & n8n
           </TabsTrigger>
           <TabsTrigger value="drive" className="text-xs">
             <Globe className="mr-1.5 size-3.5" />
@@ -218,6 +223,10 @@ function IntegracoesPage() {
         <TabsContent value="b2b" className="space-y-6">
           <B2BSettings />
           <B2BDashboard embedded />
+        </TabsContent>
+
+        <TabsContent value="api" className="space-y-6">
+          <LeadIngestApiCard />
         </TabsContent>
 
         {/* ------------------------------------------------------------------ */}

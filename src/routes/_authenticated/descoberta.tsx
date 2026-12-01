@@ -3,10 +3,39 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import {
-  Radar, MapPin, ListPlus, Loader2, MessageCircle, Phone, Mail, Globe,
-  Download, Sparkles, Building2, UserCheck, ShieldCheck, Zap, Info, Compass, Layers, CheckCircle2,
-  ArrowUpDown, Target, TrendingUp, ChevronDown, ChevronUp, Check, AlertCircle, FileText, Share2, Activity,
-  RefreshCw, History, AlertTriangle, Clock, CheckSquare
+  Radar,
+  MapPin,
+  ListPlus,
+  Loader2,
+  MessageCircle,
+  Phone,
+  Mail,
+  Globe,
+  Download,
+  Sparkles,
+  Building2,
+  UserCheck,
+  ShieldCheck,
+  Zap,
+  Info,
+  Compass,
+  Layers,
+  CheckCircle2,
+  ArrowUpDown,
+  Target,
+  TrendingUp,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  AlertCircle,
+  FileText,
+  Share2,
+  Activity,
+  RefreshCw,
+  History,
+  AlertTriangle,
+  Clock,
+  CheckSquare,
 } from "lucide-react";
 import { seo } from "@/lib/seo";
 import { useApp } from "@/lib/store";
@@ -26,20 +55,42 @@ import {
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
 import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
-import { suggestB2BSearchTerms, interpretB2BSearchIntent, suggestB2BRegions, diagnoseB2BSearch } from "@/lib/b2b-ai.functions";
+import {
+  suggestB2BSearchTerms,
+  interpretB2BSearchIntent,
+  suggestB2BRegions,
+  diagnoseB2BSearch,
+} from "@/lib/b2b-ai.functions";
 import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
-import { parseSmartCsv, parseSmartFile, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
+import {
+  parseSmartCsv,
+  parseSmartFile,
+  applyMapping,
+  validateImportedRow,
+  CANONICAL_LABELS,
+  type CanonicalField,
+} from "@/lib/discovery/smart-import";
 import { exportLeadsCsv } from "@/lib/discovery/export-leads";
 import { buildComparison } from "@/lib/discovery/lead-comparison";
 import { buildHeatGrid } from "@/lib/discovery/heat-map";
 import { saveSearch, listSavedSearches, deleteSavedSearch } from "@/lib/discovery/saved-searches";
-import { getAnnotation, setAnnotation, addTag, removeTag, SUGGESTED_TAGS } from "@/lib/discovery/tags";
+import {
+  getAnnotation,
+  setAnnotation,
+  addTag,
+  removeTag,
+  SUGGESTED_TAGS,
+} from "@/lib/discovery/tags";
 import { sortLeads, type SortMode } from "@/lib/discovery/scoring";
 import type { Cell } from "@/lib/discovery/quadtree";
 import type { MasterLead, UpdateReport, LeadUpdateStatus } from "@/lib/discovery/types";
 
 export const Route = createFileRoute("/_authenticated/descoberta")({
-  head: () => seo("Motor de Descoberta · Alliar CRM", "Encontre empresas reais por mapa, nicho ou lista, com enriquecimento e envio direto ao funil."),
+  head: () =>
+    seo(
+      "Motor de Descoberta · Alliar CRM",
+      "Encontre empresas reais por mapa, nicho ou lista, com enriquecimento e envio direto ao funil.",
+    ),
   component: DiscoveryPage,
 });
 
@@ -48,12 +99,12 @@ const CITIES: Record<string, { lat: number; lng: number }> = {
   "São Paulo": { lat: -23.5505, lng: -46.6333 },
   "Rio de Janeiro": { lat: -22.9068, lng: -43.1729 },
   "Belo Horizonte": { lat: -19.9167, lng: -43.9345 },
-  "Curitiba": { lat: -25.4284, lng: -49.2733 },
-  "Brasília": { lat: -15.7939, lng: -47.8828 },
-  "Salvador": { lat: -12.9777, lng: -38.5016 },
-  "Fortaleza": { lat: -3.7319, lng: -38.5267 },
-  "Recife": { lat: -8.0476, lng: -34.877 },
-  "Goiânia": { lat: -16.6869, lng: -49.2648 },
+  Curitiba: { lat: -25.4284, lng: -49.2733 },
+  Brasília: { lat: -15.7939, lng: -47.8828 },
+  Salvador: { lat: -12.9777, lng: -38.5016 },
+  Fortaleza: { lat: -3.7319, lng: -38.5267 },
+  Recife: { lat: -8.0476, lng: -34.877 },
+  Goiânia: { lat: -16.6869, lng: -49.2648 },
 };
 
 type Tab = "map" | "bulk";
@@ -64,18 +115,22 @@ export function DiscoveryPage() {
   const [state, setState] = useState("RS");
   const [city, setCity] = useState("Porto Alegre");
   const [multiCityMode, setMultiCityMode] = useState(false);
-const [multiCities, setMultiCities] = useState<string[]>([]);
-const [multiCityInput, setMultiCityInput] = useState("");
-const [cnaeQuery, setCnaeQuery] = useState("");
-const [selectedCnaes, setSelectedCnaes] = useState<string[]>([]);
-const [compareMode, setCompareMode] = useState(false);
-const [compareKeys, setCompareKeys] = useState<Set<string>>(new Set());
-const [showHeatMap, setShowHeatMap] = useState(false);
-const [importPreview, setImportPreview] = useState<any>(null);
-const [importMapping, setImportMapping] = useState<Record<string, string>>({});
+  const [multiCities, setMultiCities] = useState<string[]>([]);
+  const [multiCityInput, setMultiCityInput] = useState("");
+  const [cnaeQuery, setCnaeQuery] = useState("");
+  const [selectedCnaes, setSelectedCnaes] = useState<string[]>([]);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareKeys, setCompareKeys] = useState<Set<string>>(new Set());
+  const [showHeatMap, setShowHeatMap] = useState(false);
+  const [importPreview, setImportPreview] = useState<any>(null);
+  const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [radiusKm, setRadiusKm] = useState(15);
   const [mode, setMode] = useState<DrawMode>("circle");
-  const [shape, setShape] = useState<AreaShape>({ type: "circle", center: CITIES["Porto Alegre"]!, radiusKm: 15 });
+  const [shape, setShape] = useState<AreaShape>({
+    type: "circle",
+    center: CITIES["Porto Alegre"]!,
+    radiusKm: 15,
+  });
   const [niche, setNiche] = useState("");
   const [expand, setExpand] = useState(true);
   const [bulk, setBulk] = useState("");
@@ -83,7 +138,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [continuing, setContinuing] = useState(false);
   const [enrichingBatch, setEnrichingBatch] = useState(false);
   const [enrichProgress, setEnrichProgress] = useState("");
-  const [enrichStats, setEnrichStats] = useState<{ cnpjs: number; whatsapps: number; sites: number } | null>(null);
+  const [enrichStats, setEnrichStats] = useState<{
+    cnpjs: number;
+    whatsapps: number;
+    sites: number;
+  } | null>(null);
   const [updatingSearch, setUpdatingSearch] = useState(false);
   const [refreshingLeadKey, setRefreshingLeadKey] = useState<string | null>(null);
   const [updateReport, setUpdateReport] = useState<UpdateReport | null>(null);
@@ -99,7 +158,16 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [enterpriseFilter, setEnterpriseFilter] = useState<
     "todas" | "redes" | "independentes" | "matrizes" | "filiais" | "grandes" | "pmes"
   >("todas");
-  const [contactFilter, setContactFilter] = useState<"todos" | "com_whatsapp" | "com_email" | "com_site" | "com_cnpj" | "com_telefone" | "analisadas" | "melhor_qualidade">("todos");
+  const [contactFilter, setContactFilter] = useState<
+    | "todos"
+    | "com_whatsapp"
+    | "com_email"
+    | "com_site"
+    | "com_cnpj"
+    | "com_telefone"
+    | "analisadas"
+    | "melhor_qualidade"
+  >("todos");
   const [sortMode, setSortMode] = useState<SortMode>("recomendada");
   const [relatedCategories, setRelatedCategories] = useState<string[]>([]);
   const [cnaes, setCnaes] = useState<string[]>([]);
@@ -125,6 +193,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     };
     hasGoogleKey?: boolean;
     paidUsed?: boolean;
+    serperCredits?: number | null;
+    serperCreditWarning?: string | null;
   } | null>(null);
 
   // Evolução B2B: expansão progressiva + assistência de IA
@@ -135,15 +205,28 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [progressive, setProgressive] = useState(false);
   const progressiveCancelRef = useRef(false);
   const [progressLog, setProgressLog] = useState<
-    { radiusKm: number; newLeads: number; duplicates: number; raw: number; cells: number; hasMore: boolean }[]
+    {
+      radiusKm: number;
+      newLeads: number;
+      duplicates: number;
+      raw: number;
+      cells: number;
+      hasMore: boolean;
+    }[]
   >([]);
   const [aiBusy, setAiBusy] = useState<"" | "terms" | "intent">("");
   const [aiTerms, setAiTerms] = useState<string[]>([]);
   const [customTerm, setCustomTerm] = useState("");
   const [intentText, setIntentText] = useState("");
   const [intentPreview, setIntentPreview] = useState<{
-    niches: string[]; terms: string[]; city: string | null; state: string | null;
-    radiusKm: number | null; contactPriority: string[]; qualityMin: number | null; notes: string;
+    niches: string[];
+    terms: string[];
+    city: string | null;
+    state: string | null;
+    radiusKm: number | null;
+    contactPriority: string[];
+    qualityMin: number | null;
+    notes: string;
   } | null>(null);
   const [mapProvider, setMapProvider] = useState<"osm" | "carto">("osm");
   const [selectedMapLeadKey, setSelectedMapLeadKey] = useState<string | null>(null);
@@ -167,7 +250,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       if (saved.tab === "map" || saved.tab === "bulk") setTab(saved.tab);
       if (typeof saved.city === "string" && CITIES[saved.city]) setCity(saved.city);
       if (typeof saved.radiusKm === "number") setRadiusKm(saved.radiusKm);
-      if (saved.mode === "pan" || saved.mode === "circle" || saved.mode === "polygon") setMode(saved.mode);
+      if (saved.mode === "pan" || saved.mode === "circle" || saved.mode === "polygon")
+        setMode(saved.mode);
       if (saved.shape !== undefined) setShape(saved.shape);
       if (typeof saved.niche === "string") setNiche(saved.niche);
       if (typeof saved.expand === "boolean") setExpand(saved.expand);
@@ -254,7 +338,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         if (l.updateStatus === "desatualizada") return true;
         if (!l.lastVerifiedAt && !l.lastDiscoveredAt) return false;
         const dt = new Date(l.lastVerifiedAt || l.lastDiscoveredAt || "").getTime();
-        return (Date.now() - dt) > 30 * 24 * 60 * 60 * 1000;
+        return Date.now() - dt > 30 * 24 * 60 * 60 * 1000;
       }).length,
       incompletas: leads.filter((l) => (l.completeness?.overallScore ?? 100) < 60).length,
       conflitos: leads.filter((l) => l.conflicts && Object.keys(l.conflicts).length > 0).length,
@@ -263,11 +347,16 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
   const displayedLeads = useMemo(() => {
     let filtered = leads;
-    if (enterpriseFilter === "redes") filtered = leads.filter((l) => l.isNetwork || l.companyType === "filial");
-    else if (enterpriseFilter === "independentes") filtered = leads.filter((l) => l.companyType === "independente");
-    else if (enterpriseFilter === "matrizes") filtered = leads.filter((l) => l.companyType === "matriz");
-    else if (enterpriseFilter === "filiais") filtered = leads.filter((l) => l.companyType === "filial");
-    else if (enterpriseFilter === "grandes") filtered = leads.filter((l) => l.sizeCategory === "grande");
+    if (enterpriseFilter === "redes")
+      filtered = leads.filter((l) => l.isNetwork || l.companyType === "filial");
+    else if (enterpriseFilter === "independentes")
+      filtered = leads.filter((l) => l.companyType === "independente");
+    else if (enterpriseFilter === "matrizes")
+      filtered = leads.filter((l) => l.companyType === "matriz");
+    else if (enterpriseFilter === "filiais")
+      filtered = leads.filter((l) => l.companyType === "filial");
+    else if (enterpriseFilter === "grandes")
+      filtered = leads.filter((l) => l.sizeCategory === "grande");
     else if (enterpriseFilter === "pmes") filtered = leads.filter((l) => l.sizeCategory === "pme");
 
     if (updateFilter === "novas") {
@@ -278,7 +367,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       filtered = filtered.filter((l) => {
         if (l.updateStatus === "desatualizada") return true;
         const dt = new Date(l.lastVerifiedAt || l.lastDiscoveredAt || "").getTime();
-        return (Date.now() - dt) > 30 * 24 * 60 * 60 * 1000;
+        return Date.now() - dt > 30 * 24 * 60 * 60 * 1000;
       });
     } else if (updateFilter === "incompletas") {
       filtered = filtered.filter((l) => (l.completeness?.overallScore ?? 100) < 60);
@@ -286,20 +375,31 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       filtered = filtered.filter((l) => l.conflicts && Object.keys(l.conflicts).length > 0);
     }
 
-    if (contactFilter === "com_whatsapp") filtered = filtered.filter((l) => (l.phones ?? []).some((p) => p.whatsappLikely));
-    else if (contactFilter === "com_email") filtered = filtered.filter((l) => (l.emails ?? []).length > 0 || !!l.fiscal?.email);
+    if (contactFilter === "com_whatsapp")
+      filtered = filtered.filter((l) => (l.phones ?? []).some((p) => p.whatsappLikely));
+    else if (contactFilter === "com_email")
+      filtered = filtered.filter((l) => (l.emails ?? []).length > 0 || !!l.fiscal?.email);
     else if (contactFilter === "com_site") filtered = filtered.filter((l) => !!l.website);
-    else if (contactFilter === "com_cnpj") filtered = filtered.filter((l) => !!l.cnpj || !!l.fiscal?.cnpj);
-    else if (contactFilter === "com_telefone") filtered = filtered.filter((l) => (l.phones ?? []).length > 0);
-    else if (contactFilter === "analisadas") filtered = filtered.filter((l) => Boolean(l.siteDiagnosis?.hasSite));
-    else if (contactFilter === "melhor_qualidade") filtered = [...filtered].sort((a, b) => (b.completeness?.overallScore ?? 0) - (a.completeness?.overallScore ?? 0));
+    else if (contactFilter === "com_cnpj")
+      filtered = filtered.filter((l) => !!l.cnpj || !!l.fiscal?.cnpj);
+    else if (contactFilter === "com_telefone")
+      filtered = filtered.filter((l) => (l.phones ?? []).length > 0);
+    else if (contactFilter === "analisadas")
+      filtered = filtered.filter((l) => Boolean(l.siteDiagnosis?.hasSite));
+    else if (contactFilter === "melhor_qualidade")
+      filtered = [...filtered].sort(
+        (a, b) => (b.completeness?.overallScore ?? 0) - (a.completeness?.overallScore ?? 0),
+      );
 
     if (contactFilter === "melhor_qualidade") return filtered;
     return sortLeads(filtered, sortMode);
   }, [leads, enterpriseFilter, updateFilter, sortMode, contactFilter]);
 
   async function runArea(isContinue = false) {
-    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
+    if (!niche.trim()) {
+      toast.error("Informe um nicho ou segmento");
+      return;
+    }
     const area = shape ?? { type: "circle" as const, center: CITIES[city]!, radiusKm };
 
     if (isContinue) {
@@ -312,17 +412,30 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     try {
       const r = await discoverArea({
         data: {
-          niches: [...new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])].filter(Boolean).slice(0, 5),
+          niches: [
+            ...new Set([
+              ...niche
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean),
+              ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c),
+            ]),
+          ]
+            .filter(Boolean)
+            .slice(0, 5),
           extraTerms: aiTerms.slice(0, 40),
           expand,
           area: area as never,
           enrich: false,
           city,
           allowPaid,
-          cursor: isContinue && cursor ? {
-            pendingCells: cursor.pendingCells,
-            completedCellIds: cursor.completedCellIds,
-          } : undefined,
+          cursor:
+            isContinue && cursor
+              ? {
+                  pendingCells: cursor.pendingCells,
+                  completedCellIds: cursor.completedCellIds,
+                }
+              : undefined,
         },
       });
 
@@ -357,7 +470,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
       if (!r.error) {
         setNote(
-          `${isContinue ? "Varredura contínua atualizada: " : ""}${isContinue ? leads.length + r.leads.length : r.leads.length} empresa(s) consolidadas em ${city}.`
+          `${isContinue ? "Varredura contínua atualizada: " : ""}${isContinue ? leads.length + r.leads.length : r.leads.length} empresa(s) consolidadas em ${city}.`,
         );
       }
     } catch (err) {
@@ -371,13 +484,31 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
   /** Expansão geográfica progressiva: laços de raio com deduplicação e limites configurados. */
   async function runProgressiveExpansion() {
-    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
+    if (!niche.trim()) {
+      toast.error("Informe um nicho ou segmento");
+      return;
+    }
     const center = shape?.type === "circle" ? shape.center : CITIES[city]!;
-    const baseNiches = Array.from(new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])).filter(Boolean).slice(0, 5);
-    const extraTerms = Array.from(new Set([...(aiTerms.length ? aiTerms : terms), ...baseNiches])).filter(Boolean).slice(0, 40);
+    const baseNiches = Array.from(
+      new Set([
+        ...niche
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c),
+      ]),
+    )
+      .filter(Boolean)
+      .slice(0, 5);
+    const extraTerms = Array.from(new Set([...(aiTerms.length ? aiTerms : terms), ...baseNiches]))
+      .filter(Boolean)
+      .slice(0, 40);
     const startRadius = shape?.type === "circle" ? shape.radiusKm : radiusKm;
     const radii = EXPANSION_SEQUENCE.filter((r) => r > Math.min(startRadius, 50));
-    if (!radii.length) { toast.info("A área atual já cobre a expansão máxima configurada (50 km)."); return; }
+    if (!radii.length) {
+      toast.info("A área atual já cobre a expansão máxima configurada (50 km).");
+      return;
+    }
 
     progressiveCancelRef.current = false;
     setProgressive(true);
@@ -389,7 +520,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     try {
       for (const radiusKmStep of radii) {
         if (progressiveCancelRef.current) break;
-        setProgressLog((p) => [...p, { radiusKm: radiusKmStep, newLeads: 0, duplicates: 0, raw: 0, cells: 0, hasMore: false }]);
+        setProgressLog((p) => [
+          ...p,
+          { radiusKm: radiusKmStep, newLeads: 0, duplicates: 0, raw: 0, cells: 0, hasMore: false },
+        ]);
         const r = await discoverArea({
           data: {
             niches: baseNiches,
@@ -399,7 +533,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             enrich: false,
             city,
             allowPaid,
-            cursor: nextCursor ? { pendingCells: nextCursor.pendingCells, completedCellIds: nextCursor.completedCellIds } : undefined,
+            cursor: nextCursor
+              ? {
+                  pendingCells: nextCursor.pendingCells,
+                  completedCellIds: nextCursor.completedCellIds,
+                }
+              : undefined,
           },
         });
 
@@ -407,7 +546,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         let duplicates = 0;
         const fresh: MasterLead[] = [];
         for (const l of (r.leads ?? []) as MasterLead[]) {
-          if (seen.has(l.key)) { duplicates++; continue; }
+          if (seen.has(l.key)) {
+            duplicates++;
+            continue;
+          }
           seen.add(l.key);
           fresh.push(l);
           added++;
@@ -420,12 +562,22 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         setProgressLog((p) => {
           const copy = [...p];
           const last = copy[copy.length - 1];
-          if (last) copy[copy.length - 1] = { ...last, newLeads: added, duplicates, raw: r.stats?.raw ?? 0, cells: r.stats?.cells ?? 0, hasMore: Boolean(r.cursor?.hasMore) };
+          if (last)
+            copy[copy.length - 1] = {
+              ...last,
+              newLeads: added,
+              duplicates,
+              raw: r.stats?.raw ?? 0,
+              cells: r.stats?.cells ?? 0,
+              hasMore: Boolean(r.cursor?.hasMore),
+            };
           return copy;
         });
         if (emptyPasses >= 2) break;
       }
-      toast.success(`Expansão progressiva concluída. ${seen.size - leads.length} empresa(s) nova(s) adicionada(s).`);
+      toast.success(
+        `Expansão progressiva concluída. ${seen.size - leads.length} empresa(s) nova(s) adicionada(s).`,
+      );
     } catch (err) {
       console.error(err);
       toast.error("Falha na expansão progressiva da pesquisa.");
@@ -436,11 +588,17 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   }
 
   async function runAiTermSuggestions() {
-    if (!niche.trim()) { toast.error("Informe um nicho antes de pedir sugestões"); return; }
+    if (!niche.trim()) {
+      toast.error("Informe um nicho antes de pedir sugestões");
+      return;
+    }
     setAiBusy("terms");
     try {
       const res = await suggestTermsFn({ data: { niche: niche.trim(), city, terms } });
-      if (res.error) { toast.error(res.error); return; }
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
       setAiTerms(res.terms.filter((t) => !terms.includes(t)));
       toast.success(`${res.terms.length} termo(s) sugeridos pela IA. Revise antes de usar.`);
     } catch {
@@ -451,14 +609,26 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   }
 
   async function runIntentInterpretation() {
-    if (intentText.trim().length < 5) { toast.error("Descreva o que você procura para a IA interpretar"); return; }
+    if (intentText.trim().length < 5) {
+      toast.error("Descreva o que você procura para a IA interpretar");
+      return;
+    }
     setAiBusy("intent");
     try {
       const res = await interpretIntentFn({ data: { text: intentText.trim(), city } });
-      if (res.error) { toast.error(res.error); return; }
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
       setIntentPreview({
-        niches: res.niches, terms: res.terms, city: res.city, state: res.state,
-        radiusKm: res.radiusKm, contactPriority: res.contactPriority, qualityMin: res.qualityMin, notes: res.notes,
+        niches: res.niches,
+        terms: res.terms,
+        city: res.city,
+        state: res.state,
+        radiusKm: res.radiusKm,
+        contactPriority: res.contactPriority,
+        qualityMin: res.qualityMin,
+        notes: res.notes,
       });
     } catch {
       toast.error("Não foi possível interpretar a solicitação agora.");
@@ -471,9 +641,14 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     setAiRegionsBusy(true);
     try {
       const res = await suggestRegionsFn({ data: { city, niche: niche.trim() || undefined } });
-      if (res.error) { toast.error(res.error); return; }
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
       setAiRegions(res.regions);
-      toast.success(`${res.regions.length} região(ões) sugeridas. Confirme antes de usar na pesquisa.`);
+      toast.success(
+        `${res.regions.length} região(ões) sugeridas. Confirme antes de usar na pesquisa.`,
+      );
     } catch {
       toast.error("Não foi possível sugerir regiões agora.");
     } finally {
@@ -482,7 +657,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   }
 
   async function runDiagnosis() {
-    const area = shape?.type === "circle" ? shape : { type: "circle" as const, center: CITIES[city]!, radiusKm };
+    const area =
+      shape?.type === "circle"
+        ? shape
+        : { type: "circle" as const, center: CITIES[city]!, radiusKm };
     setDiagnosisBusy(true);
     try {
       const res = await diagnoseSearchFn({
@@ -503,7 +681,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           },
         },
       });
-      if (res.error) { toast.error(res.error); return; }
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
       setDiagnosisText(res.text);
     } catch {
       toast.error("Não foi possível analisar a pesquisa agora.");
@@ -517,7 +698,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     if (intentPreview.niches.length) setNiche(intentPreview.niches.join(", "));
     if (intentPreview.city && CITIES[intentPreview.city]) {
       setCity(intentPreview.city);
-      setShape({ type: "circle", center: CITIES[intentPreview.city]!, radiusKm: intentPreview.radiusKm ?? radiusKm });
+      setShape({
+        type: "circle",
+        center: CITIES[intentPreview.city]!,
+        radiusKm: intentPreview.radiusKm ?? radiusKm,
+      });
     } else if (intentPreview.radiusKm) {
       const currentCenter = shape?.type === "circle" ? shape.center : CITIES[city]!;
       setShape({ type: "circle", center: currentCenter, radiusKm: intentPreview.radiusKm });
@@ -529,13 +714,22 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     toast.success("Filtros interpretados aplicados. Revise antes de pesquisar.");
   }
 
-  const mapLeads = useMemo(() => displayedLeads.filter((l) => l.lat != null && l.lng != null), [displayedLeads]);
+  const mapLeads = useMemo(
+    () => displayedLeads.filter((l) => l.lat != null && l.lng != null),
+    [displayedLeads],
+  );
   const selectedMapIndex = mapLeads.findIndex((l) => l.key === selectedMapLeadKey);
   const selectedMapLead = selectedMapIndex >= 0 ? mapLeads[selectedMapIndex]! : null;
 
   async function runMultiCity() {
-    if (!multiCities.length) { toast.error("Adicione ao menos uma cidade"); return; }
-    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
+    if (!multiCities.length) {
+      toast.error("Adicione ao menos uma cidade");
+      return;
+    }
+    if (!niche.trim()) {
+      toast.error("Informe um nicho ou segmento");
+      return;
+    }
     setBusy(true);
     setNote(null);
     try {
@@ -543,7 +737,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         data: {
           cities: multiCities,
           state,
-          niches: niche.split(",").map((s) => s.trim()).filter(Boolean),
+          niches: niche
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
           expand,
           enrich: false,
         },
@@ -561,7 +758,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     }
   }
   async function runBulk() {
-    if (!bulk.trim()) { toast.error("Cole ao menos uma linha"); return; }
+    if (!bulk.trim()) {
+      toast.error("Cole ao menos uma linha");
+      return;
+    }
     setBusy(true);
     setNote(null);
     try {
@@ -580,7 +780,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const chosen = leads.filter((l) => sel.has(l.key));
 
   const crmCnpjs = useMemo(
-    () => new Set(app.leads.map((l) => (l.cnpj ?? "").replace(/\D/g, "")).filter((c) => c.length === 14)),
+    () =>
+      new Set(
+        app.leads.map((l) => (l.cnpj ?? "").replace(/\D/g, "")).filter((c) => c.length === 14),
+      ),
     [app.leads],
   );
 
@@ -588,12 +791,16 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   async function runBatchEnrich(onlySelected = true) {
     const targets = onlySelected ? chosen : leads;
     if (!targets.length) {
-      toast.info(onlySelected ? "Selecione empresas para enriquecer" : "Nenhuma empresa para enriquecer");
+      toast.info(
+        onlySelected ? "Selecione empresas para enriquecer" : "Nenhuma empresa para enriquecer",
+      );
       return;
     }
 
     setEnrichingBatch(true);
-    setEnrichProgress(`Iniciando enriquecimento estruturado em lote para ${targets.length} empresa(s)...`);
+    setEnrichProgress(
+      `Iniciando enriquecimento estruturado em lote para ${targets.length} empresa(s)...`,
+    );
 
     try {
       const res = await enrichDiscoveredLeadsBatch({
@@ -618,7 +825,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           prev.map((lead) => {
             const enriched = enrichedMap.get(lead.key);
             return enriched ? enriched : lead;
-          })
+          }),
         );
 
         setEnrichStats({
@@ -628,7 +835,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         });
 
         toast.success(
-          `Enriquecimento concluído! ${res.cnpjsDiscovered} CNPJ(s) verificados, ${res.whatsappsDiscovered} WhatsApp(s) e ${res.sitesCrawled} sites analisados.`
+          `Enriquecimento concluído! ${res.cnpjsDiscovered} CNPJ(s) verificados, ${res.whatsappsDiscovered} WhatsApp(s) e ${res.sitesCrawled} sites analisados.`,
         );
       }
     } catch (err) {
@@ -642,12 +849,15 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
   /** Atualização Inteligente da Pesquisa (Completa ou Somente Dados) */
   async function handleUpdateSearch(updateMode: "data_only" | "full_discovery") {
-    if (!leads.length) { toast.info("Execute uma pesquisa antes de atualizar"); return; }
+    if (!leads.length) {
+      toast.info("Execute uma pesquisa antes de atualizar");
+      return;
+    }
     setUpdatingSearch(true);
     toast.info(
       updateMode === "full_discovery"
         ? "Reexecutando varredura das fontes e buscando novas empresas e filiais..."
-        : "Atualizando dados cadastrais e contatos das empresas existentes..."
+        : "Atualizando dados cadastrais e contatos das empresas existentes...",
     );
 
     const area = shape ?? { type: "circle" as const, center: CITIES[city]!, radiusKm };
@@ -657,13 +867,19 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         data: {
           mode: updateMode,
           existingLeads: leads as any,
-          searchParams: updateMode === "full_discovery" ? {
-            niches: niche.split(",").map((s) => s.trim()).filter(Boolean),
-            expand,
-            area: area as never,
-            city,
-            enrich: false,
-          } : undefined,
+          searchParams:
+            updateMode === "full_discovery"
+              ? {
+                  niches: niche
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                  expand,
+                  area: area as never,
+                  city,
+                  enrich: false,
+                }
+              : undefined,
         },
       });
 
@@ -675,16 +891,19 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       if (res.leads) {
         setLeads(res.leads);
         setUpdateReport(res.report);
-        const timeStr = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+        const timeStr = new Date().toLocaleTimeString("pt-BR", {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
         setLastUpdatedDate(timeStr);
 
         if (updateMode === "full_discovery") {
           toast.success(
-            `Atualização concluída! +${res.report.newLeadsCount} nova(s) empresa(s), ${res.report.updatedLeadsCount} atualizada(s), ${res.report.duplicatesAvoided} duplicadas evitadas.`
+            `Atualização concluída! +${res.report.newLeadsCount} nova(s) empresa(s), ${res.report.updatedLeadsCount} atualizada(s), ${res.report.duplicatesAvoided} duplicadas evitadas.`,
           );
         } else {
           toast.success(
-            `Dados atualizados! ${res.report.updatedLeadsCount} empresa(s) com dados complementados.`
+            `Dados atualizados! ${res.report.updatedLeadsCount} empresa(s) com dados complementados.`,
           );
         }
       }
@@ -730,7 +949,9 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     if (!app.tenantId || !chosen.length) return;
     setBusy(true);
     try {
-      const r = await saveDiscoveredLeads({ data: { tenantId: app.tenantId, leads: chosen as never } });
+      const r = await saveDiscoveredLeads({
+        data: { tenantId: app.tenantId, leads: chosen as never },
+      });
       if (r.error) toast.error(r.error);
       else toast.success(`${r.saved} lead(s) salvos no seu espaço`);
     } catch {
@@ -742,8 +963,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
   async function toPipeline() {
     let ok = 0;
-    const existingPhones = new Set(app.leads.map((l) => (l.phone || "").replace(/\D/g, "").slice(-8)));
-    const existingCnpjs = new Set(app.leads.map((l) => (l.cnpj || "").replace(/\D/g, "")).filter(Boolean));
+    const existingPhones = new Set(
+      app.leads.map((l) => (l.phone || "").replace(/\D/g, "").slice(-8)),
+    );
+    const existingCnpjs = new Set(
+      app.leads.map((l) => (l.cnpj || "").replace(/\D/g, "")).filter(Boolean),
+    );
 
     for (const l of chosen) {
       const cleanCnpj = (l.cnpj || "").replace(/\D/g, "");
@@ -767,11 +992,13 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             ? {
                 cnpj: l.cnpj ?? "",
                 razao_social: l.fiscal.razaoSocial ?? l.name,
-                cnae: l.fiscal.cnaePrincipal ? `${l.fiscal.cnaePrincipal.code} ${l.fiscal.cnaePrincipal.description}` : "",
+                cnae: l.fiscal.cnaePrincipal
+                  ? `${l.fiscal.cnaePrincipal.code} ${l.fiscal.cnaePrincipal.description}`
+                  : "",
                 endereco: l.address ?? "",
                 socios: l.fiscal.socios ?? [],
               }
-            : undefined
+            : undefined,
         );
         if (cleanCnpj) existingCnpjs.add(cleanCnpj);
         if (cleanPhone) existingPhones.add(cleanPhone);
@@ -779,12 +1006,17 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       } catch {}
     }
     toast[ok ? "success" : "info"](
-      ok ? `${ok} lead(s) novos enviados ao funil (duplicados ignorados)` : "Todos os leads selecionados já constam no funil!"
+      ok
+        ? `${ok} lead(s) novos enviados ao funil (duplicados ignorados)`
+        : "Todos os leads selecionados já constam no funil!",
     );
   }
 
   function csv() {
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
+    const esc = (v: unknown) =>
+      `"${String(v ?? "")
+        .replace(/"/g, '""')
+        .replace(/^([=+\-@])/, "'$1")}"`;
     const rows = [
       ["Nome", "Telefones", "E-mails", "Site", "CNPJ", "Porte", "Capital Social", "Score"],
       ...leads.map((l) => [
@@ -798,8 +1030,13 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         l.score,
       ]),
     ];
-    const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" }));
-    Object.assign(document.createElement("a"), { href: url, download: "leads-descoberta.csv" }).click();
+    const url = URL.createObjectURL(
+      new Blob(["\ufeff" + rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" }),
+    );
+    Object.assign(document.createElement("a"), {
+      href: url,
+      download: "leads-descoberta.csv",
+    }).click();
     URL.revokeObjectURL(url);
   }
 
@@ -813,12 +1050,21 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       {/* Mapa sempre visível para o vendedor, independentemente da aba ativa */}
       <div className="rounded-xl border bg-card p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-primary" /> Mapa de prospecção · {mapLeads.length} empresa(s) com coordenadas</p>
+          <p className="text-xs font-semibold flex items-center gap-1.5">
+            <MapPin className="h-3.5 w-3.5 text-primary" /> Mapa de prospecção · {mapLeads.length}{" "}
+            empresa(s) com coordenadas
+          </p>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
             <span>Mapa base: OpenStreetMap (sem chave).</span>
-            <Button size="sm" variant={mapProvider === "carto" ? "default" : "outline"} onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
-              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap.">
-              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Camada visual CARTO (opcional)"}
+            <Button
+              size="sm"
+              variant={mapProvider === "carto" ? "default" : "outline"}
+              onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
+              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap."
+            >
+              {mapProvider === "carto"
+                ? "CARTO ativo (voltar ao OSM)"
+                : "Camada visual CARTO (opcional)"}
             </Button>
           </div>
         </div>
@@ -838,7 +1084,9 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           onTileError={() => {
             if (mapProvider === "carto") {
               setMapProvider("osm");
-              toast.info("Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.");
+              toast.info(
+                "Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.",
+              );
             }
           }}
           height={320}
@@ -847,41 +1095,108 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
             <div className="flex items-center justify-between gap-2">
               <p className="font-semibold">{selectedMapLead.name}</p>
-              <Badge variant="secondary">Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100</Badge>
+              <Badge variant="secondary">
+                Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100
+              </Badge>
             </div>
-            <p className="text-muted-foreground">{[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state].filter(Boolean).join(" · ") || "Endereço não informado"}</p>
+            <p className="text-muted-foreground">
+              {[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state]
+                .filter(Boolean)
+                .join(" · ") || "Endereço não informado"}
+            </p>
             <div className="flex flex-wrap gap-3">
-              <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {selectedMapLead.phones?.[0]?.national || "Sem telefone"}</span>
-              <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}</span>
-              {selectedMapLead.website && <a className="flex items-center gap-1 text-primary hover:underline" href={selectedMapLead.website} target="_blank" rel="noreferrer"><Globe className="h-3 w-3" /> Site oficial</a>}
+              <span className="flex items-center gap-1">
+                <Phone className="h-3 w-3" />{" "}
+                {selectedMapLead.phones?.[0]?.national || "Sem telefone"}
+              </span>
+              <span className="flex items-center gap-1">
+                <Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}
+              </span>
+              {selectedMapLead.website && (
+                <a
+                  className="flex items-center gap-1 text-primary hover:underline"
+                  href={selectedMapLead.website}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Globe className="h-3 w-3" /> Site oficial
+                </a>
+              )}
             </div>
-            <p className="text-[10px] text-muted-foreground">Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em {selectedMapLead.lastDiscoveredAt ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR") : "data não registrada"}</p>
+            <p className="text-[10px] text-muted-foreground">
+              Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em{" "}
+              {selectedMapLead.lastDiscoveredAt
+                ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR")
+                : "data não registrada"}
+            </p>
           </div>
         )}
       </div>
 
       <div className="flex gap-2 flex-wrap">
-        {([["map", "Por área no mapa", MapPin], ["bulk", "Lista em lote", ListPlus]] as const).map(([k, label, Icon]) => (
-          <Button key={k} variant={tab === k ? "default" : "outline"} size="sm" onClick={() => setTab(k)}>
+        {(
+          [
+            ["map", "Por área no mapa", MapPin],
+            ["bulk", "Lista em lote", ListPlus],
+          ] as const
+        ).map(([k, label, Icon]) => (
+          <Button
+            key={k}
+            variant={tab === k ? "default" : "outline"}
+            size="sm"
+            onClick={() => setTab(k)}
+          >
             <Icon className="mr-1.5 h-4 w-4" />
             {label}
           </Button>
         ))}
-        <Button size="sm" variant={showHeatMap ? "default" : "outline"} onClick={() => setShowHeatMap((v) => !v)}>
+        <Button
+          size="sm"
+          variant={showHeatMap ? "default" : "outline"}
+          onClick={() => setShowHeatMap((v) => !v)}
+        >
           <Activity className="mr-1.5 h-4 w-4" />
           Mapa de calor
         </Button>
-        <Button size="sm" variant="outline" onClick={() => void runProgressiveExpansion()} disabled={progressive || busy}>
-          {progressive ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Compass className="mr-1.5 h-4 w-4" />}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void runProgressiveExpansion()}
+          disabled={progressive || busy}
+        >
+          {progressive ? (
+            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+          ) : (
+            <Compass className="mr-1.5 h-4 w-4" />
+          )}
           Pesquisa progressiva (até 50 km)
         </Button>
-        {progressive && <Button size="sm" variant="destructive" onClick={() => { progressiveCancelRef.current = true; }}>Parar expansão</Button>}
-        <label className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-[11px] cursor-pointer" title="Serper e Firecrawl podem gerar cobrança por consulta. Só são usados se você tiver chave salva no backend e marcar esta opção.">
+        {progressive && (
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => {
+              progressiveCancelRef.current = true;
+            }}
+          >
+            Parar expansão
+          </Button>
+        )}
+        <label
+          className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-[11px] cursor-pointer"
+          title="Serper e Firecrawl podem gerar cobrança por consulta. Só são usados se você tiver chave salva no backend e marcar esta opção."
+        >
           <input
             type="checkbox"
             checked={allowPaid}
             onChange={(e) => {
-              if (e.target.checked && !window.confirm("Atenção: Serper/Firecrawl são provedores pagos e podem gerar cobrança por consulta. Deseja permitir seu uso nesta pesquisa?")) return;
+              if (
+                e.target.checked &&
+                !window.confirm(
+                  "Atenção: Serper/Firecrawl são provedores pagos e podem gerar cobrança por consulta. Deseja permitir seu uso nesta pesquisa?",
+                )
+              )
+                return;
               setAllowPaid(e.target.checked);
             }}
           />
@@ -892,8 +1207,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       {/* Assistente de IA: interpreta intenção e sugere termos do mesmo segmento */}
       <div className="rounded-xl border bg-card p-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-primary" /> Copiloto de pesquisa B2B</p>
-          <span className="text-[10px] text-muted-foreground">Usa a IA já integrada ao CRM · sem API paga adicional</span>
+          <p className="text-xs font-semibold flex items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5 text-primary" /> Copiloto de pesquisa B2B
+          </p>
+          <span className="text-[10px] text-muted-foreground">
+            Usa a IA já integrada ao CRM · sem API paga adicional
+          </span>
         </div>
         <div className="flex flex-wrap gap-2">
           <Input
@@ -903,74 +1222,164 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             onChange={(e) => setIntentText(e.target.value)}
             maxLength={1000}
           />
-          <Button size="sm" variant="secondary" disabled={aiBusy !== ""} onClick={() => void runIntentInterpretation()}>
-            {aiBusy === "intent" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={aiBusy !== ""}
+            onClick={() => void runIntentInterpretation()}
+          >
+            {aiBusy === "intent" ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+            )}
             Interpretar com IA
           </Button>
         </div>
         {intentPreview && (
           <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-2">
-            <p className="font-semibold">Prévia dos filtros interpretados — revise antes de pesquisar</p>
+            <p className="font-semibold">
+              Prévia dos filtros interpretados — revise antes de pesquisar
+            </p>
             <div className="flex flex-wrap gap-1">
-              {intentPreview.niches.length ? intentPreview.niches.map((n) => <Badge key={n} variant="secondary">{n}</Badge>) : <span className="text-muted-foreground">Segmento: não identificado</span>}
-              {intentPreview.city && <Badge variant="outline">Cidade: {intentPreview.city}{intentPreview.state ? ` - ${intentPreview.state}` : ""}</Badge>}
-              {intentPreview.radiusKm && <Badge variant="outline">Raio: {intentPreview.radiusKm} km</Badge>}
-              {intentPreview.qualityMin !== null && <Badge variant="outline">Qualidade mín.: {intentPreview.qualityMin}</Badge>}
-              {intentPreview.contactPriority.map((c) => <Badge key={c} variant="outline">Contato: {c}</Badge>)}
+              {intentPreview.niches.length ? (
+                intentPreview.niches.map((n) => (
+                  <Badge key={n} variant="secondary">
+                    {n}
+                  </Badge>
+                ))
+              ) : (
+                <span className="text-muted-foreground">Segmento: não identificado</span>
+              )}
+              {intentPreview.city && (
+                <Badge variant="outline">
+                  Cidade: {intentPreview.city}
+                  {intentPreview.state ? ` - ${intentPreview.state}` : ""}
+                </Badge>
+              )}
+              {intentPreview.radiusKm && (
+                <Badge variant="outline">Raio: {intentPreview.radiusKm} km</Badge>
+              )}
+              {intentPreview.qualityMin !== null && (
+                <Badge variant="outline">Qualidade mín.: {intentPreview.qualityMin}</Badge>
+              )}
+              {intentPreview.contactPriority.map((c) => (
+                <Badge key={c} variant="outline">
+                  Contato: {c}
+                </Badge>
+              ))}
             </div>
-            {intentPreview.terms.length > 0 && <p className="text-[11px] text-muted-foreground">Termos: {intentPreview.terms.join(", ")}</p>}
-            {intentPreview.notes && <p className="text-[11px] text-muted-foreground">{intentPreview.notes}</p>}
+            {intentPreview.terms.length > 0 && (
+              <p className="text-[11px] text-muted-foreground">
+                Termos: {intentPreview.terms.join(", ")}
+              </p>
+            )}
+            {intentPreview.notes && (
+              <p className="text-[11px] text-muted-foreground">{intentPreview.notes}</p>
+            )}
             <div className="flex gap-2">
-              <Button size="sm" onClick={applyIntentPreview}>Aplicar filtros</Button>
-              <Button size="sm" variant="ghost" onClick={() => setIntentPreview(null)}>Descartar</Button>
+              <Button size="sm" onClick={applyIntentPreview}>
+                Aplicar filtros
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setIntentPreview(null)}>
+                Descartar
+              </Button>
             </div>
           </div>
         )}
         {/* Mais usos da IA: regiões geográficas e diagnóstico da pesquisa */}
         <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2.5">
-          <Button size="sm" variant="outline" disabled={aiRegionsBusy} onClick={() => void runRegionSuggestions()}>
-            {aiRegionsBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <MapPin className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={aiRegionsBusy}
+            onClick={() => void runRegionSuggestions()}
+          >
+            {aiRegionsBusy ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <MapPin className="mr-1.5 h-3.5 w-3.5 text-primary" />
+            )}
             Sugerir bairros com IA
           </Button>
-          <Button size="sm" variant="outline" disabled={diagnosisBusy} onClick={() => void runDiagnosis()}>
-            {diagnosisBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Activity className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={diagnosisBusy}
+            onClick={() => void runDiagnosis()}
+          >
+            {diagnosisBusy ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Activity className="mr-1.5 h-3.5 w-3.5 text-primary" />
+            )}
             Analisar resultado com IA
           </Button>
         </div>
         {aiRegions.length > 0 && (
           <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="font-semibold">Bairros/regiões sugeridos pela IA — confirme antes de usar</p>
-              <Button size="sm" variant="secondary" className="h-6 px-2 text-[10px]" onClick={() => {
-                setAiTerms((prev) => [...new Set([...prev, ...aiRegions.map((r) => `${r}, ${city}`)])].slice(0, 40));
-                toast.success(`${aiRegions.length} região(ões) adicionada(s) aos termos da pesquisa.`);
-              }}>Usar na pesquisa</Button>
+              <p className="font-semibold">
+                Bairros/regiões sugeridos pela IA — confirme antes de usar
+              </p>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-6 px-2 text-[10px]"
+                onClick={() => {
+                  setAiTerms((prev) =>
+                    [...new Set([...prev, ...aiRegions.map((r) => `${r}, ${city}`)])].slice(0, 40),
+                  );
+                  toast.success(
+                    `${aiRegions.length} região(ões) adicionada(s) aos termos da pesquisa.`,
+                  );
+                }}
+              >
+                Usar na pesquisa
+              </Button>
             </div>
             <div className="flex flex-wrap gap-1">
               {aiRegions.map((r) => (
-                <button key={r} type="button" className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium" onClick={() => setAiRegions((p) => p.filter((x) => x !== r))} title="Remover sugestão">
+                <button
+                  key={r}
+                  type="button"
+                  className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium"
+                  onClick={() => setAiRegions((p) => p.filter((x) => x !== r))}
+                  title="Remover sugestão"
+                >
                   {r} <span className="hover:text-destructive">×</span>
                 </button>
               ))}
             </div>
-            <p className="text-[10px] text-muted-foreground">Sugestões são apenas termos de busca; não são dados de empresas. Clique em uma para remover.</p>
+            <p className="text-[10px] text-muted-foreground">
+              Sugestões são apenas termos de busca; não são dados de empresas. Clique em uma para
+              remover.
+            </p>
           </div>
         )}
         {diagnosisText && (
           <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
-            <p className="font-semibold flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-primary" /> Análise da IA sobre esta pesquisa</p>
-            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">{diagnosisText}</p>
+            <p className="font-semibold flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-primary" /> Análise da IA sobre esta pesquisa
+            </p>
+            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">
+              {diagnosisText}
+            </p>
           </div>
         )}
       </div>
 
       {progressLog.length > 0 && (
         <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
-          <p className="font-semibold flex items-center gap-1.5"><Compass className="h-3.5 w-3.5 text-primary" /> Progresso da expansão geográfica</p>
+          <p className="font-semibold flex items-center gap-1.5">
+            <Compass className="h-3.5 w-3.5 text-primary" /> Progresso da expansão geográfica
+          </p>
           {progressLog.map((p, i) => (
             <div key={i} className="flex flex-wrap gap-x-4 gap-y-1 rounded-md border px-2 py-1.5">
               <span className="font-medium">{p.radiusKm} km</span>
-              <span>Novas: <b className="text-emerald-600">{p.newLeads}</b></span>
+              <span>
+                Novas: <b className="text-emerald-600">{p.newLeads}</b>
+              </span>
               <span>Duplicadas: {p.duplicates}</span>
               <span>Brutas: {p.raw}</span>
               <span>Células: {p.cells}</span>
@@ -982,31 +1391,70 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
       {searchStats && (
         <div className="rounded-xl border bg-card p-2.5 text-[11px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
-          <span>Fontes gratuitas: OSM {searchStats.sources?.osm ?? 0} · Receita {searchStats.sources?.receita ?? 0} · Site {searchStats.sources?.web ?? 0}</span>
-          {searchStats.hasGoogleKey && <span>Google Places: {searchStats.sources?.googlePlaces ?? 0}</span>}
-          {searchStats.paidUsed && <span className="text-amber-600">Pagas: Serper {searchStats.sources?.serper ?? 0} · Firecrawl {searchStats.sources?.firecrawl ?? 0}</span>}
+          <span>
+            Fontes gratuitas: OSM {searchStats.sources?.osm ?? 0} · Receita{" "}
+            {searchStats.sources?.receita ?? 0} · Site {searchStats.sources?.web ?? 0}
+          </span>
+          {searchStats.hasGoogleKey && (
+            <span>Google Places: {searchStats.sources?.googlePlaces ?? 0}</span>
+          )}
+          {searchStats.paidUsed && (
+            <span className="text-amber-600">
+              Pagas: Serper {searchStats.sources?.serper ?? 0} · Firecrawl{" "}
+              {searchStats.sources?.firecrawl ?? 0}
+            </span>
+          )}
+          {typeof searchStats.serperCredits === "number" && (
+            <span>Créditos Serper: {searchStats.serperCredits}</span>
+          )}
           <span>Duplicadas ignoradas: {searchStats.duplicatesIgnored ?? 0}</span>
+        </div>
+      )}
+
+      {searchStats?.serperCreditWarning && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+          <strong>Aviso Serper:</strong> {searchStats.serperCreditWarning}{" "}
+          <a
+            href="https://serper.dev/dashboard"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            Abrir painel Serper
+          </a>
         </div>
       )}
 
       {showHeatMap && leads.length > 0 && (
         <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
-          <p className="font-semibold">Densidade empresarial ({leads.filter((l) => l.lat != null).length} com coordenadas)</p>
+          <p className="font-semibold">
+            Densidade empresarial ({leads.filter((l) => l.lat != null).length} com coordenadas)
+          </p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {buildHeatGrid(leads.filter((l) => l.lat != null && l.lng != null).map((l) => ({ lat: l.lat!, lng: l.lng!, weight: 1 }))).cells
-              .sort((a, b) => b.count - a.count)
+            {buildHeatGrid(
+              leads
+                .filter((l) => l.lat != null && l.lng != null)
+                .map((l) => ({ lat: l.lat!, lng: l.lng!, weight: 1 })),
+            )
+              .cells.sort((a, b) => b.count - a.count)
               .slice(0, 8)
               .map((c, i) => (
                 <div key={i} className="rounded-lg border p-2">
                   <div className="text-[10px] text-muted-foreground">Região {i + 1}</div>
                   <div className="font-bold">{c.count} empresas</div>
                   <div className="h-1.5 rounded-full bg-muted mt-1 overflow-hidden">
-                    <div className="h-full bg-primary" style={{ width: `${Math.round(c.intensity * 100)}%` }} />
+                    <div
+                      className="h-full bg-primary"
+                      style={{ width: `${Math.round(c.intensity * 100)}%` }}
+                    />
                   </div>
                 </div>
               ))}
           </div>
-          <p className="text-[10px] text-muted-foreground">Intensidade relativa à região mais densa. Use os filtros para refinar por nicho/categoria.</p>
+          <p className="text-[10px] text-muted-foreground">
+            Intensidade relativa à região mais densa. Use os filtros para refinar por
+            nicho/categoria.
+          </p>
         </div>
       )}
 
@@ -1032,7 +1480,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
             <div className="space-y-1.5 pt-1">
               <label className="flex items-center gap-2 text-xs cursor-pointer">
-                <input type="checkbox" checked={multiCityMode} onChange={(e) => setMultiCityMode(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={multiCityMode}
+                  onChange={(e) => setMultiCityMode(e.target.checked)}
+                />
                 <span>Pesquisa multi-cidade</span>
               </label>
               {multiCityMode && (
@@ -1046,28 +1498,52 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && multiCityInput.trim()) {
                           e.preventDefault();
-                          if (!multiCities.includes(multiCityInput.trim())) setMultiCities((p) => [...p, multiCityInput.trim()]);
+                          if (!multiCities.includes(multiCityInput.trim()))
+                            setMultiCities((p) => [...p, multiCityInput.trim()]);
                           setMultiCityInput("");
                         }
                       }}
                     />
-                    <Button size="sm" type="button" onClick={() => {
-                      if (multiCityInput.trim() && !multiCities.includes(multiCityInput.trim())) {
-                        setMultiCities((p) => [...p, multiCityInput.trim()]);
-                        setMultiCityInput("");
-                      }
-                    }}>+</Button>
+                    <Button
+                      size="sm"
+                      type="button"
+                      onClick={() => {
+                        if (multiCityInput.trim() && !multiCities.includes(multiCityInput.trim())) {
+                          setMultiCities((p) => [...p, multiCityInput.trim()]);
+                          setMultiCityInput("");
+                        }
+                      }}
+                    >
+                      +
+                    </Button>
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {multiCities.map((c) => (
-                      <span key={c} className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1">
+                      <span
+                        key={c}
+                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
+                      >
                         {c}
-                        <button type="button" onClick={() => setMultiCities((p) => p.filter((x) => x !== c))} className="hover:text-destructive">×</button>
+                        <button
+                          type="button"
+                          onClick={() => setMultiCities((p) => p.filter((x) => x !== c))}
+                          className="hover:text-destructive"
+                        >
+                          ×
+                        </button>
                       </span>
                     ))}
                   </div>
-                  <Button className="w-full h-9 font-bold text-xs" onClick={runMultiCity} disabled={busy || !multiCities.length}>
-                    {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Radar className="mr-2 h-3.5 w-3.5" />}
+                  <Button
+                    className="w-full h-9 font-bold text-xs"
+                    onClick={runMultiCity}
+                    disabled={busy || !multiCities.length}
+                  >
+                    {busy ? (
+                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Radar className="mr-2 h-3.5 w-3.5" />
+                    )}
                     Buscar em {multiCities.length} cidade(s)
                   </Button>
                 </div>
@@ -1090,17 +1566,29 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                 <option value={15}>15 km (Grande parte da cidade)</option>
                 <option value={30}>30 km (Região Metropolitana)</option>
                 <option value={50}>50 km (Macrorregião)</option>
-                {shape?.type === "circle" && ![5, 15, 30, 50].includes(Math.round(shape.radiusKm * 10) / 10) && (
-                  <option value={Math.round(shape.radiusKm * 10) / 10}>
-                    {Math.round(shape.radiusKm * 10) / 10} km (Personalizado no mapa)
-                  </option>
-                )}
+                {shape?.type === "circle" &&
+                  ![5, 15, 30, 50].includes(Math.round(shape.radiusKm * 10) / 10) && (
+                    <option value={Math.round(shape.radiusKm * 10) / 10}>
+                      {Math.round(shape.radiusKm * 10) / 10} km (Personalizado no mapa)
+                    </option>
+                  )}
               </select>
             </label>
 
             <div className="flex gap-1.5">
-              {([["pan", "Mover"], ["circle", "Raio"], ["polygon", "Polígono"]] as const).map(([m, l]) => (
-                <Button key={m} size="sm" variant={mode === m ? "default" : "outline"} onClick={() => setMode(m)}>
+              {(
+                [
+                  ["pan", "Mover"],
+                  ["circle", "Raio"],
+                  ["polygon", "Polígono"],
+                ] as const
+              ).map(([m, l]) => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant={mode === m ? "default" : "outline"}
+                  onClick={() => setMode(m)}
+                >
                   {l}
                 </Button>
               ))}
@@ -1118,15 +1606,33 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             </label>
 
             <div className="space-y-1.5">
-              <Button size="sm" variant="outline" disabled={aiBusy !== ""} onClick={() => void runAiTermSuggestions()}>
-                {aiBusy === "terms" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={aiBusy !== ""}
+                onClick={() => void runAiTermSuggestions()}
+              >
+                {aiBusy === "terms" ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                )}
                 Sugerir termos com IA
               </Button>
               {aiTerms.length > 0 && (
                 <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold">{aiTerms.length} termos similares sugeridos (usados na busca)</p>
-                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => setAiTerms([])}>Limpar</Button>
+                    <p className="text-[11px] font-semibold">
+                      {aiTerms.length} termos similares sugeridos (usados na busca)
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[10px]"
+                      onClick={() => setAiTerms([])}
+                    >
+                      Limpar
+                    </Button>
                   </div>
                   <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
                     {aiTerms.map((t) => (
@@ -1155,15 +1661,25 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                         }
                       }}
                     />
-                    <Button size="sm" variant="outline" className="h-7 px-2 text-[10px]" onClick={() => {
-                      if (!customTerm.trim()) return;
-                      setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
-                      setCustomTerm("");
-                    }}>Adicionar</Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-[10px]"
+                      onClick={() => {
+                        if (!customTerm.trim()) return;
+                        setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
+                        setCustomTerm("");
+                      }}
+                    >
+                      Adicionar
+                    </Button>
                   </div>
                 </div>
               )}
-              <p className="text-[10px] text-muted-foreground">A IA gera até 30 variações do mesmo segmento. Remova as irrelevantes e adicione termos próprios; todos entram automaticamente na próxima busca.</p>
+              <p className="text-[10px] text-muted-foreground">
+                A IA gera até 30 variações do mesmo segmento. Remova as irrelevantes e adicione
+                termos próprios; todos entram automaticamente na próxima busca.
+              </p>
             </div>
 
             <label className="block text-xs font-semibold text-foreground">
@@ -1181,12 +1697,14 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       key={c.code}
                       type="button"
                       onClick={() => {
-                        if (!selectedCnaes.includes(c.code)) setSelectedCnaes((p) => [...p, c.code]);
+                        if (!selectedCnaes.includes(c.code))
+                          setSelectedCnaes((p) => [...p, c.code]);
                         setCnaeQuery("");
                       }}
                       className="block w-full px-2 py-1 text-left hover:bg-muted"
                     >
-                      <span className="font-mono text-[10px] text-muted-foreground">{c.code}</span> {c.description}
+                      <span className="font-mono text-[10px] text-muted-foreground">{c.code}</span>{" "}
+                      {c.description}
                     </button>
                   ))}
                 </div>
@@ -1194,20 +1712,31 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               {selectedCnaes.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-1">
                   {selectedCnaes.map((code) => (
-                    <span key={code} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary font-medium flex items-center gap-1">
+                    <span
+                      key={code}
+                      className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary font-medium flex items-center gap-1"
+                    >
                       {code}
-                      <button type="button" onClick={() => setSelectedCnaes((p) => p.filter((x) => x !== code))} className="hover:text-destructive">×</button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCnaes((p) => p.filter((x) => x !== code))}
+                        className="hover:text-destructive"
+                      >
+                        ×
+                      </button>
                     </span>
                   ))}
                 </div>
               )}
             </label>
 
-
             {expand && terms.length > 1 && (
               <div className="flex flex-wrap gap-1">
                 {terms.slice(0, 6).map((t) => (
-                  <span key={t} className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium">
+                  <span
+                    key={t}
+                    className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium"
+                  >
                     {t}
                   </span>
                 ))}
@@ -1236,8 +1765,16 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               </div>
             )}
 
-            <Button className="w-full h-10 font-bold" onClick={() => runArea(false)} disabled={busy || continuing}>
-              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Radar className="mr-2 h-4 w-4" />}
+            <Button
+              className="w-full h-10 font-bold"
+              onClick={() => runArea(false)}
+              disabled={busy || continuing}
+            >
+              {busy ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Radar className="mr-2 h-4 w-4" />
+              )}
               {busy ? "Buscando estabelecimentos..." : "Descobrir leads reais"}
             </Button>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
@@ -1252,7 +1789,9 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             maxLength={60000}
             value={bulk}
             onChange={(e) => setBulk(e.target.value)}
-            placeholder={"Cole CNPJs, sites ou nomes de empresas (um por linha):\n11.222.333/0001-81\nwww.empresa.com.br\nPadaria Porto Alegre"}
+            placeholder={
+              "Cole CNPJs, sites ou nomes de empresas (um por linha):\n11.222.333/0001-81\nwww.empresa.com.br\nPadaria Porto Alegre"
+            }
           />
           <div className="space-y-2">
             <Input
@@ -1275,58 +1814,89 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             />
             {importPreview && (
               <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
-                <p className="font-semibold">Mapeamento de colunas ({importPreview.totalRows} linhas)</p>
+                <p className="font-semibold">
+                  Mapeamento de colunas ({importPreview.totalRows} linhas)
+                </p>
                 <div className="grid grid-cols-2 gap-2">
                   {importPreview.headers.map((h: string) => (
                     <label key={h} className="flex items-center gap-1.5">
-                      <span className="truncate text-muted-foreground" title={h}>{h}</span>
+                      <span className="truncate text-muted-foreground" title={h}>
+                        {h}
+                      </span>
                       <select
                         className="ml-auto rounded border bg-background px-1 py-0.5 text-xs"
                         value={importMapping[h]}
                         onChange={(e) => setImportMapping((p) => ({ ...p, [h]: e.target.value }))}
                       >
                         {Object.keys(CANONICAL_LABELS).map((f) => (
-                          <option key={f} value={f}>{CANONICAL_LABELS[f as CanonicalField]}</option>
+                          <option key={f} value={f}>
+                            {CANONICAL_LABELS[f as CanonicalField]}
+                          </option>
                         ))}
                       </select>
                     </label>
                   ))}
                 </div>
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={() => {
-                    const rows = applyMapping(importPreview, importMapping as any);
-                    const valid = rows.filter((r) => validateImportedRow(r).ok);
-                    setLeads(valid.map((r, i) => ({
-                      key: `import_${i}`,
-                      name: r.name || r.company,
-                      categories: r.category ? [r.category] : [],
-                      category: r.category || "Comércio/Serviço",
-                      phones: r.phone ? [{ e164: r.phone, national: r.phone, ddd: "", type: "unknown" as const, whatsappLikely: false, sources: ["manual" as const], confirmed: false }] : [],
-                      emails: r.email ? [{ value: r.email, sources: ["manual" as const] }] : [],
-                      website: r.website,
-                      address: r.address,
-                      city: r.city,
-                      state: r.state,
-                      cep: r.cep,
-                      cnpj: r.cnpj,
-                      socials: {},
-                      sources: ["manual" as const],
-                      fieldSources: {},
-                      triggers: [],
-                      score: 50,
-                      reviews: [],
-                    })) as any);
-                    setImportPreview(null);
-                    toast.success(`${valid.length} registro(s) importado(s).`);
-                  }}>Importar</Button>
-                  <Button size="sm" variant="outline" onClick={() => setImportPreview(null)}>Cancelar</Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const rows = applyMapping(importPreview, importMapping as any);
+                      const valid = rows.filter((r) => validateImportedRow(r).ok);
+                      setLeads(
+                        valid.map((r, i) => ({
+                          key: `import_${i}`,
+                          name: r.name || r.company,
+                          categories: r.category ? [r.category] : [],
+                          category: r.category || "Comércio/Serviço",
+                          phones: r.phone
+                            ? [
+                                {
+                                  e164: r.phone,
+                                  national: r.phone,
+                                  ddd: "",
+                                  type: "unknown" as const,
+                                  whatsappLikely: false,
+                                  sources: ["manual" as const],
+                                  confirmed: false,
+                                },
+                              ]
+                            : [],
+                          emails: r.email ? [{ value: r.email, sources: ["manual" as const] }] : [],
+                          website: r.website,
+                          address: r.address,
+                          city: r.city,
+                          state: r.state,
+                          cep: r.cep,
+                          cnpj: r.cnpj,
+                          socials: {},
+                          sources: ["manual" as const],
+                          fieldSources: {},
+                          triggers: [],
+                          score: 50,
+                          reviews: [],
+                        })) as any,
+                      );
+                      setImportPreview(null);
+                      toast.success(`${valid.length} registro(s) importado(s).`);
+                    }}
+                  >
+                    Importar
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setImportPreview(null)}>
+                    Cancelar
+                  </Button>
                 </div>
               </div>
             )}
           </div>
 
           <Button onClick={runBulk} disabled={busy}>
-            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+            {busy ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="mr-2 h-4 w-4" />
+            )}
             Processar lista de forma síncrona
           </Button>
           {pending.length > 0 && (
@@ -1376,25 +1946,37 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <span className="font-semibold text-muted-foreground mr-1">Fontes consultadas:</span>
             {searchStats.sources && searchStats.sources.googlePlaces > 0 && (
-              <Badge variant="outline" className="gap-1.5 border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-medium">
+              <Badge
+                variant="outline"
+                className="gap-1.5 border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-medium"
+              >
                 <Sparkles className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                 Google Places: {searchStats.sources.googlePlaces}
               </Badge>
             )}
             {searchStats.sources && searchStats.sources.osm > 0 && (
-              <Badge variant="outline" className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium">
+              <Badge
+                variant="outline"
+                className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium"
+              >
                 <MapPin className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                 Mapa / OSM: {searchStats.sources.osm}
               </Badge>
             )}
             {searchStats.sources && searchStats.sources.web > 0 && (
-              <Badge variant="outline" className="gap-1.5 border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 font-medium">
+              <Badge
+                variant="outline"
+                className="gap-1.5 border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 font-medium"
+              >
                 <Globe className="h-3 w-3 text-purple-600 dark:text-purple-400" />
                 Presença Web: {searchStats.sources.web}
               </Badge>
             )}
             {searchStats.sources && searchStats.sources.receita > 0 && (
-              <Badge variant="outline" className="gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium">
+              <Badge
+                variant="outline"
+                className="gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium"
+              >
                 <Building2 className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                 Receita Federal: {searchStats.sources.receita}
               </Badge>
@@ -1408,10 +1990,14 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <div className="flex items-center gap-2">
             <Info className="h-4 w-4 text-primary shrink-0" />
             <span>
-              <strong>Modo Gratuito Ativo:</strong> Exibindo dados públicos do OpenStreetMap e Web. Para turbinar com avaliações e telefones diretos do Google Maps, conecte sua chave.
+              <strong>Modo Gratuito Ativo:</strong> Exibindo dados públicos do OpenStreetMap e Web.
+              Para turbinar com avaliações e telefones diretos do Google Maps, conecte sua chave.
             </span>
           </div>
-          <Link to="/integracoes" className="font-semibold text-primary underline ml-2 shrink-0 hover:opacity-80">
+          <Link
+            to="/integracoes"
+            className="font-semibold text-primary underline ml-2 shrink-0 hover:opacity-80"
+          >
             Configurar Google Places
           </Link>
         </div>
@@ -1422,10 +2008,17 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
             <span>
-              <strong>Enriquecimento em lote concluído com sucesso:</strong> {enrichStats.cnpjs} CNPJ(s) verificados, {enrichStats.whatsapps} WhatsApp(s) e {enrichStats.sites} sites analisados.
+              <strong>Enriquecimento em lote concluído com sucesso:</strong> {enrichStats.cnpjs}{" "}
+              CNPJ(s) verificados, {enrichStats.whatsapps} WhatsApp(s) e {enrichStats.sites} sites
+              analisados.
             </span>
           </div>
-          <Button size="sm" variant="ghost" className="h-7 text-xs text-emerald-800 dark:text-emerald-200" onClick={() => setEnrichStats(null)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs text-emerald-800 dark:text-emerald-200"
+            onClick={() => setEnrichStats(null)}
+          >
             Fechar
           </Button>
         </div>
@@ -1447,14 +2040,24 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                 <div className="flex items-center gap-2 font-bold text-sm text-blue-900 dark:text-blue-300">
                   <RefreshCw className="h-4 w-4 text-blue-600 animate-spin-reverse" />
                   <span>
-                    Relatório da Atualização ({updateReport.mode === "full_discovery" ? "Redescoberta Completa" : "Atualização Rápida de Dados"})
+                    Relatório da Atualização (
+                    {updateReport.mode === "full_discovery"
+                      ? "Redescoberta Completa"
+                      : "Atualização Rápida de Dados"}
+                    )
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <Clock className="h-3 w-3" /> {new Date(updateReport.timestamp).toLocaleTimeString("pt-BR")}
+                    <Clock className="h-3 w-3" />{" "}
+                    {new Date(updateReport.timestamp).toLocaleTimeString("pt-BR")}
                   </span>
-                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setUpdateReport(null)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs"
+                    onClick={() => setUpdateReport(null)}
+                  >
                     Fechar
                   </Button>
                 </div>
@@ -1462,30 +2065,58 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
                 <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">Novas Empresas</span>
-                  <span className="text-lg font-extrabold text-emerald-600">+{updateReport.newLeadsCount}</span>
+                  <span className="block text-muted-foreground text-[11px] font-medium">
+                    Novas Empresas
+                  </span>
+                  <span className="text-lg font-extrabold text-emerald-600">
+                    +{updateReport.newLeadsCount}
+                  </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">Empresas Atualizadas</span>
-                  <span className="text-lg font-extrabold text-blue-600">{updateReport.updatedLeadsCount}</span>
+                  <span className="block text-muted-foreground text-[11px] font-medium">
+                    Empresas Atualizadas
+                  </span>
+                  <span className="text-lg font-extrabold text-blue-600">
+                    {updateReport.updatedLeadsCount}
+                  </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">Novas Filiais Identificadas</span>
-                  <span className="text-lg font-extrabold text-purple-600">{updateReport.newBranchesCount}</span>
+                  <span className="block text-muted-foreground text-[11px] font-medium">
+                    Novas Filiais Identificadas
+                  </span>
+                  <span className="text-lg font-extrabold text-purple-600">
+                    {updateReport.newBranchesCount}
+                  </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">Duplicações Evitadas</span>
-                  <span className="text-lg font-extrabold text-amber-600">{updateReport.duplicatesAvoided}</span>
+                  <span className="block text-muted-foreground text-[11px] font-medium">
+                    Duplicações Evitadas
+                  </span>
+                  <span className="text-lg font-extrabold text-amber-600">
+                    {updateReport.duplicatesAvoided}
+                  </span>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-muted-foreground">
-                <span>Novos contatos adicionados: <strong className="text-foreground">{updateReport.newContactsCount}</strong></span>
-                <span>Campos complementados: <strong className="text-foreground">{updateReport.complementedFieldsCount}</strong></span>
-                <span>Empresas inalteradas: <strong className="text-foreground">{updateReport.unchangedLeadsCount}</strong></span>
+                <span>
+                  Novos contatos adicionados:{" "}
+                  <strong className="text-foreground">{updateReport.newContactsCount}</strong>
+                </span>
+                <span>
+                  Campos complementados:{" "}
+                  <strong className="text-foreground">
+                    {updateReport.complementedFieldsCount}
+                  </strong>
+                </span>
+                <span>
+                  Empresas inalteradas:{" "}
+                  <strong className="text-foreground">{updateReport.unchangedLeadsCount}</strong>
+                </span>
                 {updateReport.conflictsCount > 0 && (
                   <span className="text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-md">
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600" /> {updateReport.conflictsCount} divergência(s) detectada(s)
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />{" "}
+                    {updateReport.conflictsCount} divergência(s) detectada(s)
                   </span>
                 )}
               </div>
@@ -1498,7 +2129,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               size="sm"
               variant="outline"
               onClick={() =>
-                setSel(sel.size === displayedLeads.length ? new Set() : new Set(displayedLeads.map((l) => l.key)))
+                setSel(
+                  sel.size === displayedLeads.length
+                    ? new Set()
+                    : new Set(displayedLeads.map((l) => l.key)),
+                )
               }
             >
               {sel.size === displayedLeads.length ? "Desmarcar todos" : "Selecionar todos"}
@@ -1513,7 +2148,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               className="gap-1.5 font-bold shadow-xs bg-blue-600 hover:bg-blue-700 text-white"
               title="Reexecuta a varredura geográfica incorporando novas empresas e filiais, sem duplicar as existentes"
             >
-              {updatingSearch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              {updatingSearch ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
               Atualizar pesquisa
             </Button>
 
@@ -1545,7 +2184,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                 onClick={() => runArea(true)}
                 className="gap-2 border-primary/40 bg-primary/10 text-primary font-bold hover:bg-primary/20"
               >
-                {continuing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Compass className="h-4 w-4 text-primary" />}
+                {continuing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Compass className="h-4 w-4 text-primary" />
+                )}
                 Continuar varredura ({cursor.pendingCells.length} quadrantes pendentes)
               </Button>
             )}
@@ -1557,7 +2200,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               onClick={() => runBatchEnrich(false)}
               className="gap-1.5 font-bold shadow-xs bg-amber-600 hover:bg-amber-700 text-white"
             >
-              {enrichingBatch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5 text-white" />}
+              {enrichingBatch ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Zap className="h-3.5 w-3.5 text-white" />
+              )}
               Enriquecer todas ({leads.length})
             </Button>
 
@@ -1574,7 +2221,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               </Button>
             )}
 
-            <Button size="sm" disabled={!chosen.length || busy} onClick={toPipeline} className="font-semibold">
+            <Button
+              size="sm"
+              disabled={!chosen.length || busy}
+              onClick={toPipeline}
+              className="font-semibold"
+            >
               Enviar {chosen.length} ao funil
             </Button>
 
@@ -1582,26 +2234,33 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               Salvar ficha completa
             </Button>
 
-            <Button size="sm" variant="outline" onClick={() => {
-              const name = prompt("Nome da pesquisa:");
-              if (!name) return;
-              const s = saveSearch({
-                name,
-                tenantId: app.tenantId || "default",
-                createdBy: (app as any).currentUserId || "anon",
-                params: {
-                  niches: niche.split(",").map((x) => x.trim()).filter(Boolean),
-                  cities: multiCities.length ? multiCities : [city],
-                  state,
-                  radiusKm,
-                  expand,
-                  contactFilter,
-                  cnaes: selectedCnaes,
-                },
-                shared: false,
-              });
-              toast.success(`Pesquisa "${s.name}" salva.`);
-            }}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const name = prompt("Nome da pesquisa:");
+                if (!name) return;
+                const s = saveSearch({
+                  name,
+                  tenantId: app.tenantId || "default",
+                  createdBy: (app as any).currentUserId || "anon",
+                  params: {
+                    niches: niche
+                      .split(",")
+                      .map((x) => x.trim())
+                      .filter(Boolean),
+                    cities: multiCities.length ? multiCities : [city],
+                    state,
+                    radiusKm,
+                    expand,
+                    contactFilter,
+                    cnaes: selectedCnaes,
+                  },
+                  shared: false,
+                });
+                toast.success(`Pesquisa "${s.name}" salva.`);
+              }}
+            >
               Salvar pesquisa
             </Button>
             <Button size="sm" variant="outline" onClick={() => exportLeadsCsv(leads as any)}>
@@ -1614,13 +2273,21 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             <div className="rounded-xl border bg-card p-3 text-xs space-y-2 overflow-x-auto">
               <div className="flex items-center justify-between">
                 <p className="font-semibold">Comparação ({compareKeys.size} empresas)</p>
-                <Button size="sm" variant="ghost" onClick={() => setCompareKeys(new Set())}>Limpar</Button>
+                <Button size="sm" variant="ghost" onClick={() => setCompareKeys(new Set())}>
+                  Limpar
+                </Button>
               </div>
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b">
                     <th className="py-1 text-left">Campo</th>
-                    {leads.filter((l) => compareKeys.has(l.key)).map((l) => <th key={l.key} className="py-1 text-left">{l.name}</th>)}
+                    {leads
+                      .filter((l) => compareKeys.has(l.key))
+                      .map((l) => (
+                        <th key={l.key} className="py-1 text-left">
+                          {l.name}
+                        </th>
+                      ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -1628,7 +2295,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                     <tr key={row.field} className="border-b">
                       <td className="py-1 font-medium">{row.field}</td>
                       {row.values.map((v, i) => (
-                        <td key={i} className={`py-1 ${row.highlight ? "text-primary font-semibold" : ""}`}>{v ?? "—"}</td>
+                        <td
+                          key={i}
+                          className={`py-1 ${row.highlight ? "text-primary font-semibold" : ""}`}
+                        >
+                          {v ?? "—"}
+                        </td>
                       ))}
                     </tr>
                   ))}
@@ -1641,7 +2313,9 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <div className="flex flex-col gap-2.5 p-3 rounded-xl border bg-card/60 shadow-2xs">
             {/* Linha 1: Filtros de Situação e Atualização */}
             <div className="flex flex-wrap items-center gap-1.5 border-b pb-2">
-              <span className="text-xs font-semibold text-muted-foreground mr-1">Situação / Atualização:</span>
+              <span className="text-xs font-semibold text-muted-foreground mr-1">
+                Situação / Atualização:
+              </span>
               <button
                 type="button"
                 onClick={() => setUpdateFilter("todas")}
@@ -1713,8 +2387,21 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <span className="text-xs font-semibold text-muted-foreground mr-1">Contato/dados:</span>
-              {(["todos", "com_whatsapp", "com_email", "com_site", "com_cnpj", "com_telefone", "analisadas", "melhor_qualidade"] as const).map((f) => (
+              <span className="text-xs font-semibold text-muted-foreground mr-1">
+                Contato/dados:
+              </span>
+              {(
+                [
+                  "todos",
+                  "com_whatsapp",
+                  "com_email",
+                  "com_site",
+                  "com_cnpj",
+                  "com_telefone",
+                  "analisadas",
+                  "melhor_qualidade",
+                ] as const
+              ).map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -1725,13 +2412,29 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  {f === "todos" ? "Todos" : f === "com_whatsapp" ? "Com WhatsApp" : f === "com_email" ? "Com e-mail" : f === "com_site" ? "Com site" : f === "com_cnpj" ? "Com CNPJ" : f === "com_telefone" ? "Com telefone" : f === "analisadas" ? "Analisadas" : "Melhor qualidade"}
+                  {f === "todos"
+                    ? "Todos"
+                    : f === "com_whatsapp"
+                      ? "Com WhatsApp"
+                      : f === "com_email"
+                        ? "Com e-mail"
+                        : f === "com_site"
+                          ? "Com site"
+                          : f === "com_cnpj"
+                            ? "Com CNPJ"
+                            : f === "com_telefone"
+                              ? "Com telefone"
+                              : f === "analisadas"
+                                ? "Analisadas"
+                                : "Melhor qualidade"}
                 </button>
               ))}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-semibold text-muted-foreground mr-1">Porte e estrutura:</span>
+                <span className="text-xs font-semibold text-muted-foreground mr-1">
+                  Porte e estrutura:
+                </span>
                 <button
                   type="button"
                   onClick={() => setEnterpriseFilter("todas")}
@@ -1821,7 +2524,9 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                   aria-label="Critério de ordenação de resultados"
                   className="rounded-lg border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs focus:ring-1 focus:ring-primary focus:outline-none cursor-pointer"
                 >
-                  <option value="recomendada">Recomendada (Relevância + Potencial + Diversidade)</option>
+                  <option value="recomendada">
+                    Recomendada (Relevância + Potencial + Diversidade)
+                  </option>
                   <option value="relevancia">Mais relevantes para o nicho</option>
                   <option value="potencial">Maior potencial comercial Alliar</option>
                   <option value="porte">Maiores empresas</option>
@@ -1890,7 +2595,9 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                             </h3>
                             {l.brandName && l.unitName && (
                               <p className="text-[11px] text-muted-foreground truncate font-medium mt-0.5">
-                                Marca: <span className="text-foreground font-semibold">{l.brandName}</span> · {l.unitName}
+                                Marca:{" "}
+                                <span className="text-foreground font-semibold">{l.brandName}</span>{" "}
+                                · {l.unitName}
                               </p>
                             )}
                           </div>
@@ -1924,12 +2631,18 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                               </span>
                             )}
                             {alreadyInCrm && (
-                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center gap-1" title="CNPJ já cadastrado no funil do CRM">
+                              <span
+                                className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center gap-1"
+                                title="CNPJ já cadastrado no funil do CRM"
+                              >
                                 <UserCheck className="h-2.5 w-2.5" /> Já no CRM
                               </span>
                             )}
                             {needsEnrichment && (
-                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-300 dark:border-orange-800 flex items-center gap-1" title="Ficha incompleta: selecione e use o enriquecimento">
+                              <span
+                                className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-300 dark:border-orange-800 flex items-center gap-1"
+                                title="Ficha incompleta: selecione e use o enriquecimento"
+                              >
                                 <AlertCircle className="h-2.5 w-2.5" /> Enriquecer
                               </span>
                             )}
@@ -1939,8 +2652,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                                   l.completeness.overallScore >= 80
                                     ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800"
                                     : l.completeness.overallScore >= 50
-                                    ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-300 dark:border-blue-800"
-                                    : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-300 dark:border-amber-800"
+                                      ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-300 dark:border-blue-800"
+                                      : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-300 dark:border-amber-800"
                                 }`}
                                 title={`Completude da ficha: ${l.completeness.overallScore}% (${l.completeness.status})`}
                               >
@@ -2001,7 +2714,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                           </div>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {l.serviceOpportunities.slice(0, 2).map((opp, idx) => (
-                              <span key={idx} className="rounded bg-amber-100/80 dark:bg-amber-900/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200">
+                              <span
+                                key={idx}
+                                className="rounded bg-amber-100/80 dark:bg-amber-900/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
+                              >
                                 ✓ {opp}
                               </span>
                             ))}
@@ -2022,7 +2738,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                         <div className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 text-foreground font-medium truncate">
                             <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            WhatsApp: {l.contactChannels?.whatsapp || mainPhone?.national || mainPhone?.e164}
+                            WhatsApp:{" "}
+                            {l.contactChannels?.whatsapp || mainPhone?.national || mainPhone?.e164}
                           </span>
                           <a
                             href={`https://wa.me/${(l.contactChannels?.whatsapp || phoneDigits).replace(/\D/g, "").replace(/^(?!55)/, "55")}`}
@@ -2052,42 +2769,72 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       {/* Tags comerciais */}
                       <div className="flex flex-wrap items-center gap-1 pt-1">
                         {getAnnotation(app.tenantId || "default", l.key)?.tags?.map((t) => (
-                          <span key={t} className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary font-medium flex items-center gap-0.5">
+                          <span
+                            key={t}
+                            className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary font-medium flex items-center gap-0.5"
+                          >
                             {t}
-                            <button type="button" onClick={() => removeTag(app.tenantId || "default", l.key, t)} className="hover:text-destructive">×</button>
+                            <button
+                              type="button"
+                              onClick={() => removeTag(app.tenantId || "default", l.key, t)}
+                              className="hover:text-destructive"
+                            >
+                              ×
+                            </button>
                           </span>
                         ))}
                         <select
                           className="rounded border bg-background px-1 py-0.5 text-[10px]"
                           value=""
-                          onChange={(e) => { if (e.target.value) addTag(app.tenantId || "default", l.key, e.target.value); }}
+                          onChange={(e) => {
+                            if (e.target.value)
+                              addTag(app.tenantId || "default", l.key, e.target.value);
+                          }}
                         >
                           <option value="">+ tag</option>
-                          {SUGGESTED_TAGS.map((t) => <option key={t} value={t}>{t}</option>)}
+                          {SUGGESTED_TAGS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
                         </select>
                       </div>
                       {l.contactChannels?.commercialEmail && (
                         <div className="flex items-center gap-1.5 truncate">
                           <Mail className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                          <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">Comercial:</span>
-                          <a href={`mailto:${l.contactChannels.commercialEmail}`} className="truncate hover:underline text-foreground">
+                          <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                            Comercial:
+                          </span>
+                          <a
+                            href={`mailto:${l.contactChannels.commercialEmail}`}
+                            className="truncate hover:underline text-foreground"
+                          >
                             {l.contactChannels.commercialEmail}
                           </a>
                         </div>
                       )}
-                      {l.contactChannels?.supportEmail && l.contactChannels.supportEmail !== l.contactChannels.commercialEmail && (
-                        <div className="flex items-center gap-1.5 truncate">
-                          <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <span className="text-[11px] font-medium text-muted-foreground">Atendimento:</span>
-                          <a href={`mailto:${l.contactChannels.supportEmail}`} className="truncate hover:underline text-muted-foreground">
-                            {l.contactChannels.supportEmail}
-                          </a>
-                        </div>
-                      )}
+                      {l.contactChannels?.supportEmail &&
+                        l.contactChannels.supportEmail !== l.contactChannels.commercialEmail && (
+                          <div className="flex items-center gap-1.5 truncate">
+                            <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                              Atendimento:
+                            </span>
+                            <a
+                              href={`mailto:${l.contactChannels.supportEmail}`}
+                              className="truncate hover:underline text-muted-foreground"
+                            >
+                              {l.contactChannels.supportEmail}
+                            </a>
+                          </div>
+                        )}
                       {!l.contactChannels && l.emails[0] && (
                         <div className="flex items-center gap-1.5 truncate">
                           <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <a href={`mailto:${l.emails[0].value}`} className="truncate hover:underline text-muted-foreground">
+                          <a
+                            href={`mailto:${l.emails[0].value}`}
+                            className="truncate hover:underline text-muted-foreground"
+                          >
                             {l.emails[0].value}
                           </a>
                         </div>
@@ -2097,7 +2844,12 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       {l.website ? (
                         <div className="flex items-center gap-1.5 truncate">
                           <Globe className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-                          <a href={l.website} target="_blank" rel="noopener noreferrer" className="truncate text-blue-600 underline">
+                          <a
+                            href={l.website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="truncate text-blue-600 underline"
+                          >
                             {l.website.replace(/^https?:\/\//, "")}
                           </a>
                         </div>
@@ -2114,9 +2866,13 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                           <Building2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                           <span className="truncate">CNPJ {l.cnpj}</span>
                           {l.fiscal?.situacao && (
-                            <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-                              /ativa/i.test(l.fiscal.situacao) ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-red-100 text-red-800"
-                            }`}>
+                            <span
+                              className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                                /ativa/i.test(l.fiscal.situacao)
+                                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
                               {l.fiscal.situacao}
                             </span>
                           )}
@@ -2163,7 +2919,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
                     {l.fiscal?.capitalSocial != null && l.fiscal.capitalSocial > 0 && (
                       <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        Cap. {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(l.fiscal.capitalSocial)}
+                        Cap.{" "}
+                        {new Intl.NumberFormat("pt-BR", {
+                          style: "currency",
+                          currency: "BRL",
+                        }).format(l.fiscal.capitalSocial)}
                       </span>
                     )}
 
@@ -2188,24 +2948,24 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                   </div>
 
                   {/* Botões de Atualização Inteligente */}
-          <div className="flex items-center gap-2 mb-4">
-            <button
-              type="button"
-              disabled={updatingSearch}
-              onClick={() => handleUpdateSearch('data_only')}
-              className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? 'bg-gray-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} `}
-            >
-              Atualizar Dados
-            </button>
-            <button
-              type="button"
-              disabled={updatingSearch}
-              onClick={() => handleUpdateSearch('full_discovery')}
-              className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? 'bg-gray-400 cursor-not-allowed' : 'bg-primary-600 hover:bg-primary-700 text-white'} `}
-            >
-              Atualizar Pesquisa
-            </button>
-          </div>
+                  <div className="flex items-center gap-2 mb-4">
+                    <button
+                      type="button"
+                      disabled={updatingSearch}
+                      onClick={() => handleUpdateSearch("data_only")}
+                      className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? "bg-gray-400 cursor-not-allowed" : "bg-emerald-600 hover:bg-emerald-700 text-white"} `}
+                    >
+                      Atualizar Dados
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingSearch}
+                      onClick={() => handleUpdateSearch("full_discovery")}
+                      className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? "bg-gray-400 cursor-not-allowed" : "bg-primary-600 hover:bg-primary-700 text-white"} `}
+                    >
+                      Atualizar Pesquisa
+                    </button>
+                  </div>
 
                   <div className="mt-2.5 pt-2 border-t flex items-center justify-between">
                     <button
@@ -2230,9 +2990,13 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                         type="button"
                         disabled={!!refreshingLeadKey}
                         onClick={() => handleRefreshSingle(l)}
-                        className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${refreshingLeadKey === l.key ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}
+                        className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${refreshingLeadKey === l.key ? "bg-gray-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700 text-white"}`}
                       >
-                        {refreshingLeadKey === l.key ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                        {refreshingLeadKey === l.key ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3 w-3" />
+                        )}
                         Atualizar dados e Reenriquecer
                       </button>
                     </div>
@@ -2244,13 +3008,28 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       {/* Carimbos de Atualização */}
                       <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-muted-foreground border-b pb-2">
                         {l.lastDiscoveredAt && (
-                          <span>Descoberta: <strong className="text-foreground">{new Date(l.lastDiscoveredAt).toLocaleTimeString("pt-BR")}</strong></span>
+                          <span>
+                            Descoberta:{" "}
+                            <strong className="text-foreground">
+                              {new Date(l.lastDiscoveredAt).toLocaleTimeString("pt-BR")}
+                            </strong>
+                          </span>
                         )}
                         {l.lastVerifiedAt && (
-                          <span>Última verificação: <strong className="text-foreground">{new Date(l.lastVerifiedAt).toLocaleTimeString("pt-BR")}</strong></span>
+                          <span>
+                            Última verificação:{" "}
+                            <strong className="text-foreground">
+                              {new Date(l.lastVerifiedAt).toLocaleTimeString("pt-BR")}
+                            </strong>
+                          </span>
                         )}
                         {l.lastEnrichedAt && (
-                          <span>Enriquecimento: <strong className="text-foreground">{new Date(l.lastEnrichedAt).toLocaleTimeString("pt-BR")}</strong></span>
+                          <span>
+                            Enriquecimento:{" "}
+                            <strong className="text-foreground">
+                              {new Date(l.lastEnrichedAt).toLocaleTimeString("pt-BR")}
+                            </strong>
+                          </span>
                         )}
                       </div>
 
@@ -2263,10 +3042,23 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                           </div>
                           <div className="space-y-1 text-[11px]">
                             {Object.values(l.conflicts).map((c, i) => (
-                              <div key={i} className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]">
-                                <div className="font-semibold text-foreground">Campo: {c.field}</div>
-                                <div className="text-muted-foreground">Valor mantido: <strong className="text-foreground">{String(c.currentValue)}</strong></div>
-                                <div className="text-muted-foreground">Valor novo descartado ({c.incomingSource}): <s>{String(c.incomingValue)}</s></div>
+                              <div
+                                key={i}
+                                className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]"
+                              >
+                                <div className="font-semibold text-foreground">
+                                  Campo: {c.field}
+                                </div>
+                                <div className="text-muted-foreground">
+                                  Valor mantido:{" "}
+                                  <strong className="text-foreground">
+                                    {String(c.currentValue)}
+                                  </strong>
+                                </div>
+                                <div className="text-muted-foreground">
+                                  Valor novo descartado ({c.incomingSource}):{" "}
+                                  <s>{String(c.incomingValue)}</s>
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -2281,29 +3073,53 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                               <ShieldCheck className="h-3.5 w-3.5 text-primary" />
                               Relatório de Completude:
                             </span>
-                            <span className="font-extrabold text-primary">{l.completeness.overallScore}%</span>
+                            <span className="font-extrabold text-primary">
+                              {l.completeness.overallScore}%
+                            </span>
                           </div>
                           <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
                             <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">Identificação:</span>
-                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).identification.status} ({(l.completeness.sections ?? l.completeness).identification.score}%)</span>
+                              <span className="text-muted-foreground block font-medium">
+                                Identificação:
+                              </span>
+                              <span className="font-bold capitalize">
+                                {(l.completeness.sections ?? l.completeness).identification.status}{" "}
+                                ({(l.completeness.sections ?? l.completeness).identification.score}
+                                %)
+                              </span>
                             </div>
                             <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">Cadastro Fiscal:</span>
-                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).fiscal.status} ({(l.completeness.sections ?? l.completeness).fiscal.score}%)</span>
+                              <span className="text-muted-foreground block font-medium">
+                                Cadastro Fiscal:
+                              </span>
+                              <span className="font-bold capitalize">
+                                {(l.completeness.sections ?? l.completeness).fiscal.status} (
+                                {(l.completeness.sections ?? l.completeness).fiscal.score}%)
+                              </span>
                             </div>
                             <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">Contatos:</span>
-                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).contact.status} ({(l.completeness.sections ?? l.completeness).contact.score}%)</span>
+                              <span className="text-muted-foreground block font-medium">
+                                Contatos:
+                              </span>
+                              <span className="font-bold capitalize">
+                                {(l.completeness.sections ?? l.completeness).contact.status} (
+                                {(l.completeness.sections ?? l.completeness).contact.score}%)
+                              </span>
                             </div>
                             <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">Presença Digital:</span>
-                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).digital.status} ({(l.completeness.sections ?? l.completeness).digital.score}%)</span>
+                              <span className="text-muted-foreground block font-medium">
+                                Presença Digital:
+                              </span>
+                              <span className="font-bold capitalize">
+                                {(l.completeness.sections ?? l.completeness).digital.status} (
+                                {(l.completeness.sections ?? l.completeness).digital.score}%)
+                              </span>
                             </div>
                           </div>
                           {l.completeness.missingFields.length > 0 && (
                             <div className="text-[10px] text-amber-700 dark:text-amber-300 pt-0.5 leading-tight">
-                              <strong>Campos não obtidos em fontes públicas:</strong> {l.completeness.missingFields.join(", ")}
+                              <strong>Campos não obtidos em fontes públicas:</strong>{" "}
+                              {l.completeness.missingFields.join(", ")}
                             </div>
                           )}
                         </div>
@@ -2316,14 +3132,42 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                             <Building2 className="h-3.5 w-3.5 text-primary" />
                             <span>Receita Federal / BrasilAPI:</span>
                           </div>
-                          {l.fiscal.razaoSocial && <div><span className="text-muted-foreground">Razão Social:</span> {l.fiscal.razaoSocial}</div>}
-                          {l.fiscal.abertura && <div><span className="text-muted-foreground">Fundação:</span> {l.fiscal.abertura} {l.fiscal.idadeAnos != null ? `(${l.fiscal.idadeAnos} anos de mercado)` : ""}</div>}
-                          {l.fiscal.cnaePrincipal && <div><span className="text-muted-foreground">CNAE:</span> {l.fiscal.cnaePrincipal.code} - {l.fiscal.cnaePrincipal.description}</div>}
+                          {l.fiscal.razaoSocial && (
+                            <div>
+                              <span className="text-muted-foreground">Razão Social:</span>{" "}
+                              {l.fiscal.razaoSocial}
+                            </div>
+                          )}
+                          {l.fiscal.abertura && (
+                            <div>
+                              <span className="text-muted-foreground">Fundação:</span>{" "}
+                              {l.fiscal.abertura}{" "}
+                              {l.fiscal.idadeAnos != null
+                                ? `(${l.fiscal.idadeAnos} anos de mercado)`
+                                : ""}
+                            </div>
+                          )}
+                          {l.fiscal.cnaePrincipal && (
+                            <div>
+                              <span className="text-muted-foreground">CNAE:</span>{" "}
+                              {l.fiscal.cnaePrincipal.code} - {l.fiscal.cnaePrincipal.description}
+                            </div>
+                          )}
                           {l.fiscal.enderecoCadastral && (
-                            <div><span className="text-muted-foreground">Endereço Cadastral:</span> {l.fiscal.enderecoCadastral.logradouro}, {l.fiscal.enderecoCadastral.bairro} - {l.fiscal.enderecoCadastral.municipio}/{l.fiscal.enderecoCadastral.uf}</div>
+                            <div>
+                              <span className="text-muted-foreground">Endereço Cadastral:</span>{" "}
+                              {l.fiscal.enderecoCadastral.logradouro},{" "}
+                              {l.fiscal.enderecoCadastral.bairro} -{" "}
+                              {l.fiscal.enderecoCadastral.municipio}/{l.fiscal.enderecoCadastral.uf}
+                            </div>
                           )}
                           {l.fiscal.socios && l.fiscal.socios.length > 0 && (
-                            <div><span className="text-muted-foreground">Sócios (QSA):</span> {l.fiscal.socios.map((s) => `${s.nome} (${s.qualificacao || "Sócio"})`).join("; ")}</div>
+                            <div>
+                              <span className="text-muted-foreground">Sócios (QSA):</span>{" "}
+                              {l.fiscal.socios
+                                .map((s) => `${s.nome} (${s.qualificacao || "Sócio"})`)
+                                .join("; ")}
+                            </div>
                           )}
                         </div>
                       )}
@@ -2335,29 +3179,48 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                             <Activity className="h-3.5 w-3.5 text-blue-600" />
                             <span>Diagnóstico do Site:</span>
                           </div>
-                          {l.siteDiagnosis.technologies && l.siteDiagnosis.technologies.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {l.siteDiagnosis.technologies.map((t) => (
-                                <span key={t} className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:text-indigo-200">
-                                  {t}
-                                </span>
-                              ))}
+                          {l.siteDiagnosis.technologies &&
+                            l.siteDiagnosis.technologies.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {l.siteDiagnosis.technologies.map((t) => (
+                                  <span
+                                    key={t}
+                                    className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:text-indigo-200"
+                                  >
+                                    {t}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          {l.siteDiagnosis.hasContactForm && (
+                            <div className="text-emerald-700 dark:text-emerald-300">
+                              ✓ Formulário de contato identificado no site
                             </div>
                           )}
-                          {l.siteDiagnosis.hasContactForm && <div className="text-emerald-700 dark:text-emerald-300">✓ Formulário de contato identificado no site</div>}
-                          {l.siteDiagnosis.servicesAndSpecialties && l.siteDiagnosis.servicesAndSpecialties.length > 0 && (
-                            <div><span className="text-muted-foreground">Serviços/Especialidades:</span> {l.siteDiagnosis.servicesAndSpecialties.slice(0, 5).join(", ")}</div>
-                          )}
+                          {l.siteDiagnosis.servicesAndSpecialties &&
+                            l.siteDiagnosis.servicesAndSpecialties.length > 0 && (
+                              <div>
+                                <span className="text-muted-foreground">
+                                  Serviços/Especialidades:
+                                </span>{" "}
+                                {l.siteDiagnosis.servicesAndSpecialties.slice(0, 5).join(", ")}
+                              </div>
+                            )}
                         </div>
                       )}
 
                       {/* 4. Qualidade e Procedência dos Campos */}
                       {l.qualityStatus && (
                         <div className="space-y-1 text-[10px] text-muted-foreground">
-                          <div className="font-semibold text-foreground">Procedência & Qualidade dos Dados:</div>
+                          <div className="font-semibold text-foreground">
+                            Procedência & Qualidade dos Dados:
+                          </div>
                           <div className="flex flex-wrap gap-1">
                             {Object.entries(l.qualityStatus).map(([field, meta]) => (
-                              <span key={field} className="rounded px-1.5 py-0.5 bg-background border">
+                              <span
+                                key={field}
+                                className="rounded px-1.5 py-0.5 bg-background border"
+                              >
                                 <strong>{field}:</strong> {meta.status} ({meta.source})
                               </span>
                             ))}

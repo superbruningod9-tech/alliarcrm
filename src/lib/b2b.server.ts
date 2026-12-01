@@ -3,7 +3,7 @@ import type { Database, Json } from '@/integrations/supabase/types';
 import { z } from 'zod';
 import { b2bRow, canManageB2B, normalizeDomain, requireIndividualKey } from './b2b';
 import { decryptB2B, encryptB2B } from './b2b-crypto.server';
-import { b2bProviders } from './b2b-provider.server';
+import { b2bProviders, B2B_SOURCE_CATALOG } from './b2b-provider.server';
 
 export type B2BContext = { supabase: SupabaseClient<Database>; userId: string };
 export const tenantInput = z.object({ tenantId: z.string().uuid() });
@@ -20,6 +20,14 @@ export async function b2bStatus(context: B2BContext, tenantId: string) {
   const { data, error } = await supabaseAdmin.from('b2b_connections').select('provider,connected_at').eq('user_id', context.userId).eq('tenant_id', tenantId);
   if (error) throw error;
   return data;
+}
+
+/**
+ * Catálogo de fontes B2B (gratuitas por padrão + pagas opcionais).
+ * Retorna metadados estáticos; chaves e habilitações ficam no backend.
+ */
+export async function getB2BSources(_context: B2BContext, _tenantId: string) {
+  return B2B_SOURCE_CATALOG.map((s) => ({ ...s }));
 }
 export async function connectB2B(context: B2BContext, tenantId: string, apiKey: string) {
   await authorizeB2B(context, tenantId);

@@ -25,3 +25,8 @@ export const getCompanyDataFn = createServerFn({ method: 'POST' })
     const { getCompanyData } = await import('./b2b.server');
     return getCompanyData(data.cnpj, data.domain, data.name, data.city);
   });
+
+export const getB2BSourcesFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(input => tenant.parse(input))
+  .handler(async ({ context, data }) => (await import('./b2b.server')).getB2BSources(context, data.tenantId));

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import {
   Sparkles,
   X,
@@ -21,9 +22,15 @@ import { toast } from "sonner";
 import { useApp, type Lead, type Stage } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { loadUserApiKeys, type UserApiKeys } from "@/lib/api-keys";
+import { researchCompany } from "@/lib/b2b-ai.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+
+/** Intenção do usuário de pesquisar dados reais de uma empresa no B2B. */
+const RESEARCH_INTENT_RE = /pesquis|enriquec|complet|preencher|preenchimento|atualizar dados|buscar dados|dados (desta|da empresa|deste)|informacoes? da empresa|verificar dados|quero saber sobre|info\.?\s*da empresa/i;
+/** Intenções comerciais/operacionais que não são pesquisa de empresa. */
+const SALES_INTENT_RE = /mensagem|whatsapp|fechar|obje|roteiro|texto|funil|criar |abordagem|lead /i;
 
 interface ChatMessage {
   id: string;
@@ -41,6 +48,8 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
   const { user } = useAuth();
   const app = useApp();
 
+  const runResearch = useServerFn(researchCompany);
+
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [input, setInput] = useState("");
@@ -56,6 +65,16 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
       void loadUserApiKeys(user.id, app.tenantId ?? "").then(setUserKeys);
     }
   }, [user?.id, app.tenantId, open]);
+
+  // Empresa selecionada no funil — contexto para pesquisas B2B com IA (dados reais)
+  const selectedLead = app.leads?.find((l) => l.id === app.selected) ?? null;
+  const researchContext = useMemo(() => {
+    const lead = selectedLead;
+    if (!lead) return null;
+    const name = (lead.company || lead.name || "").trim();
+    if (!name && !lead.cnpj) return null;
+    return { name, cnpj: lead.cnpj };
+  }, [selectedLead]);
 
   // Mensagens iniciais de boas-vindas do Copiloto
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
@@ -273,7 +292,57 @@ ${context}`;
         return;
       }
 
-      // 2. Chama a IA
+      // 2. Pesquisa B2B com IA sobre a empresa selecionada (dados REAIS via pipeline)
+      const wantsResearch = RESEARCH_INTENT_RE.test(userText.toLowerCase()) && !SALES_INTENT_RE.test(userText.toLowerCase());
+      if (wantsResearch) {
+        const ctx = researchContext;
+        if (ctx) {
+          setLoading(true);
+          try {
+            const res = await runResearch({ data: { tenantId: app.tenantId ?? "", company: { name: ctx.name, cnpj: ctx.cnpj }, question: userText } });
+            const answer = res.answer ?? null;
+            const error = res.error ?? null;
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `reply-${Date.now()}`,
+                sender: "copilot",
+                text: error
+                  ? `⚠️ A pesquisa de dados da empresa encontrou dificuldades.\n\n${error}\n\nTente novamente em instantes ou verifique os dados cadastrais da empresa.`
+                  : (answer ?? "Não foi possível concluir a pesquisa agora. Tente novamente em instantes."),
+                timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+              },
+            ]);
+            return;
+          } catch {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `err-${Date.now()}`,
+                sender: "copilot",
+                text: "Desculpe, tive uma instabilidade momentânea ao pesquisar a empresa. Pode tentar novamente em instantes?",
+                timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+              },
+            ]);
+            return;
+          } finally {
+            setLoading(false);
+          }
+        }
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `reply-${Date.now()}`,
+            sender: "copilot",
+            text: "Para pesquisar os dados reais de uma empresa com o Copiloto, selecione uma empresa no funil (ou me informe nome/CNPJ) e depois pergunte, por exemplo: *\"Pesquise os dados desta empresa\"*.",
+            timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+          },
+        ]);
+        return;
+      }
+
+      // 3. Chama a IA
       const context = `Página atual: ${activePath || "CRM"}; Leads no funil: ${app.leads.length}; Empresa ativa: ${
         app.tenants.find((t) => t.id === app.tenantId)?.name || "Alliar"
       }; Modo: ${app.structure}; Vendedor: ${app.userName}`;

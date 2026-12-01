@@ -10,10 +10,15 @@ const ENDPOINTS = [
 
 const KEYS = ["shop", "amenity", "office", "craft", "tourism", "healthcare", "leisure", "company"];
 
-export function buildOverpassQuery(b: BBox, selectors: string[], keywords: string[] = [], limit = 500): string {
+export function buildOverpassQuery(
+  b: BBox,
+  selectors: string[],
+  keywords: string[] = [],
+  limit = 500,
+): string {
   const box = `${b.latMin},${b.lngMin},${b.latMax},${b.lngMax}`;
   const sel = selectors.length ? selectors.filter((s) => /^[a-z_]+=[a-z_]+$/.test(s)) : [];
-  
+
   const parts: string[] = [];
 
   // 1. Tag selectors (ex: shop=pet, amenity=dentist)
@@ -48,9 +53,12 @@ export function parseOverpass(json: { elements?: any[] }): RawRecord[] {
   for (const e of json.elements ?? []) {
     const t = e.tags ?? {};
     if (!t.name) continue;
-    const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
+    const lat = e.lat ?? e.center?.lat,
+      lng = e.lon ?? e.center?.lon;
     const cat = KEYS.map((k) => (t[k] ? `${k}=${t[k]}` : null)).find(Boolean) ?? undefined;
-    const phones = [t.phone, t["contact:phone"], t["contact:mobile"], t.mobile].filter(Boolean).flatMap((p: string) => p.split(/[;,]/));
+    const phones = [t.phone, t["contact:phone"], t["contact:mobile"], t.mobile]
+      .filter(Boolean)
+      .flatMap((p: string) => p.split(/[;,]/));
     out.push({
       source: "osm",
       sourceId: `${e.type}/${e.id}`,
@@ -81,7 +89,7 @@ export async function searchOverpass(
   b: BBox,
   selectors: string[] = [],
   keywords: string[] = [],
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
 ): Promise<RawRecord[]> {
   const query = buildOverpassQuery(b, selectors, keywords);
   const body = "data=" + encodeURIComponent(query);
@@ -97,8 +105,8 @@ export async function searchOverpass(
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
           "User-Agent": "AlliarCRM-B2B/1.0 (https://alliar.com.br; dev@alliar.com.br)",
-          "Referer": "https://alliar.com.br",
-          "Accept": "application/json",
+          Referer: "https://alliar.com.br",
+          Accept: "application/json",
         },
         body,
         signal: ctrl.signal,
@@ -126,7 +134,9 @@ export async function searchOverpass(
       clearTimeout(timer);
       hadTransportOrHttpError = true;
       const isTimeout = e?.name === "AbortError";
-      console.warn(`[Overpass] ${isTimeout ? "Timeout" : "Erro de rede"} em ${url}, tentando próximo servidor.`);
+      console.warn(
+        `[Overpass] ${isTimeout ? "Timeout" : "Erro de rede"} em ${url}, tentando próximo servidor.`,
+      );
     }
   }
 
@@ -136,7 +146,6 @@ export async function searchOverpass(
   return [];
 }
 
-
 /**
  * Consulta geográfica via Nominatim (OpenStreetMap) com suporte a viewbox restrito por quadrante
  */
@@ -145,7 +154,7 @@ export async function searchNominatim(
   city?: string,
   bbox?: BBox,
   limit = 50,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
 ): Promise<RawRecord[]> {
   try {
     let url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&addressdetails=1&extratags=1&limit=${limit}`;
@@ -174,7 +183,8 @@ export async function searchNominatim(
         const addr = item.address || {};
         const rawPhone = extra.phone || extra["contact:phone"] || extra["contact:mobile"] || "";
         const cleanPhone = rawPhone.replace(/[^\d+]/g, "").slice(0, 16);
-        const name = item.name || (item.display_name ? item.display_name.split(",")[0] : `Empresa ${idx + 1}`);
+        const name =
+          item.name || (item.display_name ? item.display_name.split(",")[0] : `Empresa ${idx + 1}`);
         const detectedCity = addr.city || addr.town || addr.municipality || addr.village || city;
         const detectedState = addr.state || "";
 
@@ -192,7 +202,8 @@ export async function searchNominatim(
           lat: item.lat ? parseFloat(item.lat) : undefined,
           lng: item.lon ? parseFloat(item.lon) : undefined,
           phones: cleanPhone ? [cleanPhone] : [],
-          emails: extra.email || extra["contact:email"] ? [extra.email || extra["contact:email"]] : [],
+          emails:
+            extra.email || extra["contact:email"] ? [extra.email || extra["contact:email"]] : [],
           website: extra.website || extra["contact:website"] || undefined,
           whatsapp: extra["contact:whatsapp"] ? [extra["contact:whatsapp"]] : [],
           socials: {
@@ -225,7 +236,7 @@ export async function getAdministrativeBoundary(
   city: string,
   state?: string,
   neighborhood?: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
 ): Promise<AdminBoundary | null> {
   try {
     const parts = [neighborhood, city, state, "Brasil"].filter(Boolean);
@@ -272,7 +283,10 @@ export async function getAdministrativeBoundary(
       },
     };
   } catch (err) {
-    console.warn("[AdminBoundary] Erro ao buscar limites reais:", err instanceof Error ? err.message : err);
+    console.warn(
+      "[AdminBoundary] Erro ao buscar limites reais:",
+      err instanceof Error ? err.message : err,
+    );
     return null;
   }
 }
@@ -296,17 +310,24 @@ export async function searchAllOSM(
   maxItems = 300,
   initialQueue?: Cell[] | typeof fetch,
   completedCellIds?: string[],
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
 ): Promise<SearchOSMResult> {
   const realInitialQueue = Array.isArray(initialQueue) ? initialQueue : undefined;
   const realFetch = typeof initialQueue === "function" ? initialQueue : fetchImpl;
   const seenStems = new Set<string>();
-  const termsToSearch = keywords.filter((kw) => {
-    const stem = kw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/s\b/g, "").trim();
-    if (!stem || seenStems.has(stem)) return false;
-    seenStems.add(stem);
-    return true;
-  }).slice(0, 4);
+  const termsToSearch = keywords
+    .filter((kw) => {
+      const stem = kw
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/s\b/g, "")
+        .trim();
+      if (!stem || seenStems.has(stem)) return false;
+      seenStems.add(stem);
+      return true;
+    })
+    .slice(0, 4);
 
   // Executa busca via runQuadtree particionando células saturadas
   const quadtreeRes = await runQuadtree<RawRecord>(
@@ -317,7 +338,7 @@ export async function searchAllOSM(
       try {
         const op = await searchOverpass(cell, selectors, keywords, realFetch);
         cellItems.push(...op);
-      } catch {}
+      } catch { /* ignore */ }
 
       // 2. Nominatim no viewbox restrito da célula se tiver capacidade
       if (cellItems.length < 50 && termsToSearch.length > 0) {
@@ -325,7 +346,7 @@ export async function searchAllOSM(
           try {
             const nom = await searchNominatim(term, city, cell, 50, realFetch);
             cellItems.push(...nom);
-          } catch {}
+          } catch { /* ignore */ }
         }
       }
 
@@ -335,8 +356,13 @@ export async function searchAllOSM(
       };
     },
     (r) => {
-      const normName = r.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-      const coordKey = r.lat && r.lng ? `${r.lat.toFixed(3)}|${r.lng.toFixed(3)}` : (r.address || r.city || "");
+      const normName = r.name
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim();
+      const coordKey =
+        r.lat && r.lng ? `${r.lat.toFixed(3)}|${r.lng.toFixed(3)}` : r.address || r.city || "";
       return `${normName}|${coordKey}`;
     },
     {
@@ -347,7 +373,7 @@ export async function searchAllOSM(
       initialQueue: realInitialQueue,
       completedCellIds,
       maxTimeMs: 9000, // Orçamento seguro de tempo
-    }
+    },
   );
 
   const combined = quadtreeRes.items.slice(0, maxItems);
@@ -358,6 +384,77 @@ export async function searchAllOSM(
     truncated: quadtreeRes.stats.truncated,
   });
 
-  console.log(`[OSM] Células pesquisadas: ${quadtreeRes.stats.cellsSearched}, encontradas: ${combined.length}, pendentes: ${quadtreeRes.pendingCells.length}`);
+  console.log(
+    `[OSM] Células pesquisadas: ${quadtreeRes.stats.cellsSearched}, encontradas: ${combined.length}, pendentes: ${quadtreeRes.pendingCells.length}`,
+  );
   return result;
+}
+
+export interface CityNeighborhood {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+/** Lista bairros/subdistritos reais de uma cidade via OSM (gratuito, determin?stico). */
+export async function listCityNeighborhoods(
+  city: string,
+  state?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<CityNeighborhood[]> {
+  const boundary = await getAdministrativeBoundary(city, state, undefined, fetchImpl);
+  if (!boundary?.bbox) return [];
+  const b = boundary.bbox;
+  const box = `${b.latMin},${b.lngMin},${b.latMax},${b.lngMax}`;
+  const query = `[out:json][timeout:20];(node["place"~"suburb|neighbourhood|quarter|city_block"](${box});way["place"~"suburb|neighbourhood|quarter|city_block"](${box});relation["place"~"suburb|neighbourhood|quarter|city_block"](${box});node["admin_level"="10"](${box});way["admin_level"="10"](${box});relation["admin_level"="10"](${box}););out center tags 300;`;
+  const body = "data=" + encodeURIComponent(query);
+
+  let elements: Array<Record<string, unknown>> = [];
+  for (const url of ENDPOINTS) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const r = await fetchImpl(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "AlliarCRM-B2B/1.0 (https://alliar.com.br; dev@alliar.com.br)",
+          Accept: "application/json",
+        },
+        body,
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (!r.ok) continue;
+      const json = await r.json().catch(() => null);
+      if (json && Array.isArray(json.elements)) {
+        elements = json.elements;
+        break;
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+
+  const seen = new Set<string>();
+  const out: CityNeighborhood[] = [];
+  for (const e of elements) {
+    const t = e.tags ?? {};
+    const name = String(t.name || "").trim();
+    if (!name) continue;
+    const lat = e.lat ?? e.center?.lat;
+    const lng = e.lon ?? e.center?.lon;
+    if (typeof lat !== "number" || typeof lng !== "number") continue;
+    // Keep only neighborhoods that look inside the city (Nominatim bbox already scoped)
+    const key = name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name, lat, lng });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  return out.slice(0, 200);
 }

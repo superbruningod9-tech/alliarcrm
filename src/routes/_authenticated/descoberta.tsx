@@ -21,6 +21,7 @@ import {
   Compass,
   Layers,
   CheckCircle2,
+  Search,
   ArrowUpDown,
   Target,
   TrendingUp,
@@ -48,6 +49,8 @@ import {
   discoverArea,
   discoverMultiArea,
   discoverBulk,
+  discoverByNeighborhoods,
+  listNeighborhoodsFn,
   saveDiscoveredLeads,
   enrichDiscoveredLeadsBatch,
   updateDiscoveredSearch,
@@ -62,6 +65,7 @@ import {
   diagnoseB2BSearch,
 } from "@/lib/b2b-ai.functions";
 import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
+import { cn } from "@/lib/utils";
 import {
   parseSmartCsv,
   parseSmartFile,
@@ -202,6 +206,8 @@ export function DiscoveryPage() {
   const interpretIntentFn = useServerFn(interpretB2BSearchIntent);
   const suggestRegionsFn = useServerFn(suggestB2BRegions);
   const diagnoseSearchFn = useServerFn(diagnoseB2BSearch);
+  const listNeighborhoodsRef = useServerFn(listNeighborhoodsFn);
+  const discoverByNeighborhoodsRef = useServerFn(discoverByNeighborhoods);
   const [progressive, setProgressive] = useState(false);
   const progressiveCancelRef = useRef(false);
   const [progressLog, setProgressLog] = useState<
@@ -235,6 +241,15 @@ export function DiscoveryPage() {
   const [aiRegionsBusy, setAiRegionsBusy] = useState(false);
   const [diagnosisText, setDiagnosisText] = useState("");
   const [diagnosisBusy, setDiagnosisBusy] = useState(false);
+  const [osmNeighborhoods, setOsmNeighborhoods] = useState<
+    Array<{ name: string; lat: number; lng: number }>
+  >([]);
+  const [osmNeighborhoodsBusy, setOsmNeighborhoodsBusy] = useState(false);
+  const [selectedNeighborhoods, setSelectedNeighborhoods] = useState<Set<string>>(new Set());
+  const [neighborhoodSearchBusy, setNeighborhoodSearchBusy] = useState(false);
+  const [perNeighborhoodStats, setPerNeighborhoodStats] = useState<
+    Array<{ neighborhood: string; count: number; raw: number; error: string | null }>
+  >([]);
 
   const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
   const hydratedKeyRef = useRef<string | null>(null);
@@ -653,6 +668,99 @@ export function DiscoveryPage() {
       toast.error("Não foi possível sugerir regiões agora.");
     } finally {
       setAiRegionsBusy(false);
+    }
+  }
+
+  async function loadOsmNeighborhoods() {
+    setOsmNeighborhoodsBusy(true);
+    try {
+      const res = await listNeighborhoodsRef({ data: { city, state } as any });
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      const items = (res.neighborhoods || []) as Array<{ name: string; lat: number; lng: number }>;
+      setOsmNeighborhoods(items);
+      setSelectedNeighborhoods(new Set(items.slice(0, 12).map((n) => n.name)));
+      toast.success(
+        `${items.length} bairro(s) reais carregados do OpenStreetMap. Selecione e busque.`,
+      );
+    } catch {
+      toast.error("Não foi possível carregar bairros do OSM.");
+    } finally {
+      setOsmNeighborhoodsBusy(false);
+    }
+  }
+
+  async function runNeighborhoodSearch() {
+    if (!niche.trim()) {
+      toast.error("Informe um nicho ou segmento");
+      return;
+    }
+    const neighborhoods = Array.from(selectedNeighborhoods);
+    if (neighborhoods.length === 0) {
+      toast.error("Selecione ao menos um bairro.");
+      return;
+    }
+    if (allowPaid) {
+      const ok = window.confirm(
+        `Busca em ${neighborhoods.length} bairro(s) com provedores pagos autorizados. Serper Maps pode consumir ~1 crédito por bairro. Continuar?`,
+      );
+      if (!ok) return;
+    }
+    setNeighborhoodSearchBusy(true);
+    setNote(null);
+    try {
+      const r = await discoverByNeighborhoodsRef({
+        data: {
+          city,
+          state,
+          niches: [
+            ...new Set([
+              ...niche
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean),
+              ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c),
+            ]),
+          ]
+            .filter(Boolean)
+            .slice(0, 5),
+          neighborhoods: neighborhoods.slice(0, 30),
+          expand,
+          extraTerms: aiTerms.slice(0, 40),
+          allowPaid,
+          enrich: false,
+        } as any,
+      });
+
+      setLeads((prev) => {
+        const combined = [...prev, ...((r.leads || []) as MasterLead[])];
+        const seen = new Set<string>();
+        const out: MasterLead[] = [];
+        for (const l of combined) {
+          if (!seen.has(l.key)) {
+            seen.add(l.key);
+            out.push(l);
+          }
+        }
+        return out;
+      });
+      setSearchStats(r.stats as any);
+      setPerNeighborhoodStats((r.perNeighborhood || []) as any);
+      if (r.relatedCategories) setRelatedCategories(r.relatedCategories);
+      if (r.cnaes) setCnaes(r.cnaes);
+      const withContact = ((r.leads || []) as any[]).filter(
+        (l) => (l.phones?.length || 0) > 0 || (l.emails?.length || 0) > 0 || !!l.website,
+      ).length;
+      toast.success(
+        `Busca por bairros concluída: ${r.leads?.length ?? 0} empresas únicas, ${withContact} com contato.`,
+      );
+      if (r.error) setNote(r.error);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha na busca por bairros");
+    } finally {
+      setNeighborhoodSearchBusy(false);
     }
   }
 
@@ -1287,246 +1395,586 @@ export function DiscoveryPage() {
             </div>
           </div>
         )}
-        {/* Mais usos da IA: regiões geográficas e diagnóstico da pesquisa */}
-        <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2.5">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={aiRegionsBusy}
-            onClick={() => void runRegionSuggestions()}
-          >
-            {aiRegionsBusy ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <MapPin className="mr-1.5 h-3.5 w-3.5 text-primary" />
-            )}
-            Sugerir bairros com IA
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={diagnosisBusy}
-            onClick={() => void runDiagnosis()}
-          >
-            {diagnosisBusy ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Activity className="mr-1.5 h-3.5 w-3.5 text-primary" />
-            )}
-            Analisar resultado com IA
-          </Button>
-        </div>
-        {aiRegions.length > 0 && (
-          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-semibold">
-                Bairros/regiões sugeridos pela IA — confirme antes de usar
-              </p>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="h-6 px-2 text-[10px]"
-                onClick={() => {
-                  setAiTerms((prev) =>
-                    [...new Set([...prev, ...aiRegions.map((r) => `${r}, ${city}`)])].slice(0, 40),
-                  );
-                  toast.success(
-                    `${aiRegions.length} região(ões) adicionada(s) aos termos da pesquisa.`,
-                  );
-                }}
-              >
-                Usar na pesquisa
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {aiRegions.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium"
-                  onClick={() => setAiRegions((p) => p.filter((x) => x !== r))}
-                  title="Remover sugestão"
+        {/* Bairros × Termos — prospecção máxima */}
+        <div className="border-t border-border/40 pt-3 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-primary" /> Bairros × Termos (prospectar no
+              máximo)
+            </p>
+            <span className="text-[10px] text-muted-foreground">
+              {selectedNeighborhoods.size} bairro(s) selecionado(s)
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={osmNeighborhoodsBusy}
+              onClick={() => void loadOsmNeighborhoods()}
+            >
+              {osmNeighborhoodsBusy ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Globe className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              )}
+              Carregar bairros reais (OSM)
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={aiRegionsBusy}
+              onClick={() => void runRegionSuggestions()}
+            >
+              {aiRegionsBusy ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              )}
+              Sugerir bairros com IA
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={diagnosisBusy}
+              onClick={() => void runDiagnosis()}
+            >
+              {diagnosisBusy ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Activity className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              )}
+              Analisar resultado com IA
+            </Button>
+          </div>
+
+          {osmNeighborhoods.length > 0 && (
+            <div className="rounded-lg border bg-muted/20 p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[11px] font-semibold">
+                  Bairros reais (OSM) — selecione para busca por área
+                </p>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={() =>
+                    setSelectedNeighborhoods(new Set(osmNeighborhoods.map((n) => n.name)))
+                  }
                 >
-                  {r} <span className="hover:text-destructive">×</span>
-                </button>
-              ))}
+                  Selecionar todos
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={() => setSelectedNeighborhoods(new Set())}
+                >
+                  Limpar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={() =>
+                    setSelectedNeighborhoods(
+                      new Set(osmNeighborhoods.slice(0, 15).map((n) => n.name)),
+                    )
+                  }
+                >
+                  Top 15
+                </Button>
+              </div>
+              <div className="max-h-44 overflow-auto rounded border bg-background p-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {osmNeighborhoods.map((n) => {
+                    const active = selectedNeighborhoods.has(n.name);
+                    return (
+                      <button
+                        key={n.name}
+                        type="button"
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                          active
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background hover:bg-muted",
+                        )}
+                        onClick={() => {
+                          setSelectedNeighborhoods((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(n.name)) next.delete(n.name);
+                            else next.add(n.name);
+                            return next;
+                          });
+                        }}
+                      >
+                        {n.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={neighborhoodSearchBusy || selectedNeighborhoods.size === 0}
+                  onClick={() => void runNeighborhoodSearch()}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  {neighborhoodSearchBusy ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Search className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Buscar {selectedNeighborhoods.size} bairro(s) × termos
+                </Button>
+                <span className="text-[10px] text-muted-foreground">
+                  {allowPaid
+                    ? "Serper Maps: ~1 crédito por bairro (aviso antes de rodar)."
+                    : "Modo grátis: OSM/Google Places configurado. Ative provedores pagos para mais telefone."}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {aiRegions.length > 0 && (
+            <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold">
+                  Bairros/regiões sugeridos pela IA — confirme antes de usar
+                </p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 px-2 text-[10px]"
+                  onClick={() => {
+                    setSelectedNeighborhoods((prev) => {
+                      const next = new Set(prev);
+                      aiRegions.forEach((r) => next.add(r));
+                      return next;
+                    });
+                    setOsmNeighborhoods((prev) => {
+                      const names = new Set(prev.map((p) => p.name.toLowerCase()));
+                      const adds = aiRegions
+                        .filter((r) => !names.has(r.toLowerCase()))
+                        .map((name) => ({ name, lat: 0, lng: 0 }));
+                      return [...prev, ...adds];
+                    });
+                    toast.success(`${aiRegions.length} bairro(s) adicionados à seleção.`);
+                  }}
+                >
+                  Adicionar à seleção
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {aiRegions.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium"
+                    onClick={() => setAiRegions((p) => p.filter((x) => x !== r))}
+                    title="Remover sugestão"
+                  >
+                    {r} <span className="hover:text-destructive">×</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {perNeighborhoodStats.length > 0 && (
+            <div className="rounded-lg border bg-card p-2.5 text-xs space-y-1.5">
+              <p className="font-semibold">Resultado por bairro</p>
+              <div className="max-h-36 overflow-auto space-y-1">
+                {perNeighborhoodStats.map((s) => (
+                  <div
+                    key={s.neighborhood}
+                    className="flex items-center justify-between gap-2 rounded border px-2 py-1"
+                  >
+                    <span className="truncate">{s.neighborhood}</span>
+                    <span
+                      className={cn(
+                        "text-[11px]",
+                        s.error ? "text-red-600" : "text-muted-foreground",
+                      )}
+                    >
+                      {s.error ? `erro: ${s.error}` : `${s.count} leads (${s.raw} brutos)`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {diagnosisText && (
+            <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
+              <p className="font-semibold flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-primary" /> Análise da IA sobre esta pesquisa
+              </p>
+              <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">
+                {diagnosisText}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {progressLog.length > 0 && (
+          <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+            <p className="font-semibold flex items-center gap-1.5">
+              <Compass className="h-3.5 w-3.5 text-primary" /> Progresso da expansão geográfica
+            </p>
+            {progressLog.map((p, i) => (
+              <div key={i} className="flex flex-wrap gap-x-4 gap-y-1 rounded-md border px-2 py-1.5">
+                <span className="font-medium">{p.radiusKm} km</span>
+                <span>
+                  Novas: <b className="text-emerald-600">{p.newLeads}</b>
+                </span>
+                <span>Duplicadas: {p.duplicates}</span>
+                <span>Brutas: {p.raw}</span>
+                <span>Células: {p.cells}</span>
+                <span>Pendentes: {p.hasMore ? "sim" : "não"}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {searchStats && (
+          <div className="rounded-xl border bg-card p-2.5 text-[11px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+            <span>
+              Fontes gratuitas: OSM {searchStats.sources?.osm ?? 0} · Receita{" "}
+              {searchStats.sources?.receita ?? 0} · Site {searchStats.sources?.web ?? 0}
+            </span>
+            {searchStats.hasGoogleKey && (
+              <span>Google Places: {searchStats.sources?.googlePlaces ?? 0}</span>
+            )}
+            {searchStats.paidUsed && (
+              <span className="text-amber-600">
+                Pagas: Serper {searchStats.sources?.serper ?? 0} · Firecrawl{" "}
+                {searchStats.sources?.firecrawl ?? 0}
+              </span>
+            )}
+            {typeof searchStats.serperCredits === "number" && (
+              <span>Créditos Serper: {searchStats.serperCredits}</span>
+            )}
+            <span>Duplicadas ignoradas: {searchStats.duplicatesIgnored ?? 0}</span>
+          </div>
+        )}
+
+        {searchStats?.serperCreditWarning && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+            <strong>Aviso Serper:</strong> {searchStats.serperCreditWarning}{" "}
+            <a
+              href="https://serper.dev/dashboard"
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              Abrir painel Serper
+            </a>
+          </div>
+        )}
+
+        {showHeatMap && leads.length > 0 && (
+          <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+            <p className="font-semibold">
+              Densidade empresarial ({leads.filter((l) => l.lat != null).length} com coordenadas)
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {buildHeatGrid(
+                leads
+                  .filter((l) => l.lat != null && l.lng != null)
+                  .map((l) => ({ lat: l.lat!, lng: l.lng!, weight: 1 })),
+              )
+                .cells.sort((a, b) => b.count - a.count)
+                .slice(0, 8)
+                .map((c, i) => (
+                  <div key={i} className="rounded-lg border p-2">
+                    <div className="text-[10px] text-muted-foreground">Região {i + 1}</div>
+                    <div className="font-bold">{c.count} empresas</div>
+                    <div className="h-1.5 rounded-full bg-muted mt-1 overflow-hidden">
+                      <div
+                        className="h-full bg-primary"
+                        style={{ width: `${Math.round(c.intensity * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
             </div>
             <p className="text-[10px] text-muted-foreground">
-              Sugestões são apenas termos de busca; não são dados de empresas. Clique em uma para
-              remover.
+              Intensidade relativa à região mais densa. Use os filtros para refinar por
+              nicho/categoria.
             </p>
           </div>
         )}
-        {diagnosisText && (
-          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
-            <p className="font-semibold flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-primary" /> Análise da IA sobre esta pesquisa
-            </p>
-            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">
-              {diagnosisText}
-            </p>
-          </div>
-        )}
-      </div>
 
-      {progressLog.length > 0 && (
-        <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
-          <p className="font-semibold flex items-center gap-1.5">
-            <Compass className="h-3.5 w-3.5 text-primary" /> Progresso da expansão geográfica
-          </p>
-          {progressLog.map((p, i) => (
-            <div key={i} className="flex flex-wrap gap-x-4 gap-y-1 rounded-md border px-2 py-1.5">
-              <span className="font-medium">{p.radiusKm} km</span>
-              <span>
-                Novas: <b className="text-emerald-600">{p.newLeads}</b>
-              </span>
-              <span>Duplicadas: {p.duplicates}</span>
-              <span>Brutas: {p.raw}</span>
-              <span>Células: {p.cells}</span>
-              <span>Pendentes: {p.hasMore ? "sim" : "não"}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {searchStats && (
-        <div className="rounded-xl border bg-card p-2.5 text-[11px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
-          <span>
-            Fontes gratuitas: OSM {searchStats.sources?.osm ?? 0} · Receita{" "}
-            {searchStats.sources?.receita ?? 0} · Site {searchStats.sources?.web ?? 0}
-          </span>
-          {searchStats.hasGoogleKey && (
-            <span>Google Places: {searchStats.sources?.googlePlaces ?? 0}</span>
-          )}
-          {searchStats.paidUsed && (
-            <span className="text-amber-600">
-              Pagas: Serper {searchStats.sources?.serper ?? 0} · Firecrawl{" "}
-              {searchStats.sources?.firecrawl ?? 0}
-            </span>
-          )}
-          {typeof searchStats.serperCredits === "number" && (
-            <span>Créditos Serper: {searchStats.serperCredits}</span>
-          )}
-          <span>Duplicadas ignoradas: {searchStats.duplicatesIgnored ?? 0}</span>
-        </div>
-      )}
-
-      {searchStats?.serperCreditWarning && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-          <strong>Aviso Serper:</strong> {searchStats.serperCreditWarning}{" "}
-          <a
-            href="https://serper.dev/dashboard"
-            target="_blank"
-            rel="noreferrer"
-            className="underline"
-          >
-            Abrir painel Serper
-          </a>
-        </div>
-      )}
-
-      {showHeatMap && leads.length > 0 && (
-        <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
-          <p className="font-semibold">
-            Densidade empresarial ({leads.filter((l) => l.lat != null).length} com coordenadas)
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {buildHeatGrid(
-              leads
-                .filter((l) => l.lat != null && l.lng != null)
-                .map((l) => ({ lat: l.lat!, lng: l.lng!, weight: 1 })),
-            )
-              .cells.sort((a, b) => b.count - a.count)
-              .slice(0, 8)
-              .map((c, i) => (
-                <div key={i} className="rounded-lg border p-2">
-                  <div className="text-[10px] text-muted-foreground">Região {i + 1}</div>
-                  <div className="font-bold">{c.count} empresas</div>
-                  <div className="h-1.5 rounded-full bg-muted mt-1 overflow-hidden">
-                    <div
-                      className="h-full bg-primary"
-                      style={{ width: `${Math.round(c.intensity * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-          </div>
-          <p className="text-[10px] text-muted-foreground">
-            Intensidade relativa à região mais densa. Use os filtros para refinar por
-            nicho/categoria.
-          </p>
-        </div>
-      )}
-
-      {tab === "map" ? (
-        <div>
-          <div className="space-y-3.5 bg-card p-4 rounded-xl border">
-            <label className="block text-xs font-semibold text-foreground">
-              Cidade / Município
-              <select
-                className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                value={city}
-                onChange={(e) => {
-                  const nextCity = e.target.value;
-                  setCity(nextCity);
-                  setShape({ type: "circle", center: CITIES[nextCity]!, radiusKm });
-                }}
-              >
-                {Object.keys(CITIES).map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-
-            <div className="space-y-1.5 pt-1">
-              <label className="flex items-center gap-2 text-xs cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={multiCityMode}
-                  onChange={(e) => setMultiCityMode(e.target.checked)}
-                />
-                <span>Pesquisa multi-cidade</span>
+        {tab === "map" ? (
+          <div>
+            <div className="space-y-3.5 bg-card p-4 rounded-xl border">
+              <label className="block text-xs font-semibold text-foreground">
+                Cidade / Município
+                <select
+                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
+                  value={city}
+                  onChange={(e) => {
+                    const nextCity = e.target.value;
+                    setCity(nextCity);
+                    setShape({ type: "circle", center: CITIES[nextCity]!, radiusKm });
+                  }}
+                >
+                  {Object.keys(CITIES).map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
               </label>
-              {multiCityMode && (
-                <div className="space-y-1.5">
-                  <div className="flex gap-1.5">
-                    <Input
-                      className="text-xs"
-                      placeholder="Adicionar cidade (ex: Curitiba)"
-                      value={multiCityInput}
-                      onChange={(e) => setMultiCityInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && multiCityInput.trim()) {
-                          e.preventDefault();
-                          if (!multiCities.includes(multiCityInput.trim()))
+
+              <div className="space-y-1.5 pt-1">
+                <label className="flex items-center gap-2 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={multiCityMode}
+                    onChange={(e) => setMultiCityMode(e.target.checked)}
+                  />
+                  <span>Pesquisa multi-cidade</span>
+                </label>
+                {multiCityMode && (
+                  <div className="space-y-1.5">
+                    <div className="flex gap-1.5">
+                      <Input
+                        className="text-xs"
+                        placeholder="Adicionar cidade (ex: Curitiba)"
+                        value={multiCityInput}
+                        onChange={(e) => setMultiCityInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && multiCityInput.trim()) {
+                            e.preventDefault();
+                            if (!multiCities.includes(multiCityInput.trim()))
+                              setMultiCities((p) => [...p, multiCityInput.trim()]);
+                            setMultiCityInput("");
+                          }
+                        }}
+                      />
+                      <Button
+                        size="sm"
+                        type="button"
+                        onClick={() => {
+                          if (
+                            multiCityInput.trim() &&
+                            !multiCities.includes(multiCityInput.trim())
+                          ) {
                             setMultiCities((p) => [...p, multiCityInput.trim()]);
-                          setMultiCityInput("");
-                        }
-                      }}
-                    />
+                            setMultiCityInput("");
+                          }
+                        }}
+                      >
+                        +
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {multiCities.map((c) => (
+                        <span
+                          key={c}
+                          className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
+                        >
+                          {c}
+                          <button
+                            type="button"
+                            onClick={() => setMultiCities((p) => p.filter((x) => x !== c))}
+                            className="hover:text-destructive"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
                     <Button
-                      size="sm"
-                      type="button"
-                      onClick={() => {
-                        if (multiCityInput.trim() && !multiCities.includes(multiCityInput.trim())) {
-                          setMultiCities((p) => [...p, multiCityInput.trim()]);
-                          setMultiCityInput("");
-                        }
-                      }}
+                      className="w-full h-9 font-bold text-xs"
+                      onClick={runMultiCity}
+                      disabled={busy || !multiCities.length}
                     >
-                      +
+                      {busy ? (
+                        <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Radar className="mr-2 h-3.5 w-3.5" />
+                      )}
+                      Buscar em {multiCities.length} cidade(s)
                     </Button>
                   </div>
-                  <div className="flex flex-wrap gap-1">
-                    {multiCities.map((c) => (
-                      <span
-                        key={c}
-                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
+                )}
+              </div>
+
+              <label className="block text-xs font-semibold text-foreground">
+                Raio de busca (ao redor do centro)
+                <select
+                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
+                  value={shape?.type === "circle" ? Math.round(shape.radiusKm * 10) / 10 : radiusKm}
+                  onChange={(e) => {
+                    const nextRadius = Number(e.target.value);
+                    setRadiusKm(nextRadius);
+                    const currentCenter = shape?.type === "circle" ? shape.center : CITIES[city]!;
+                    setShape({ type: "circle", center: currentCenter, radiusKm: nextRadius });
+                  }}
+                >
+                  <option value={5}>5 km (Bairros Centrais)</option>
+                  <option value={15}>15 km (Grande parte da cidade)</option>
+                  <option value={30}>30 km (Região Metropolitana)</option>
+                  <option value={50}>50 km (Macrorregião)</option>
+                  {shape?.type === "circle" &&
+                    ![5, 15, 30, 50].includes(Math.round(shape.radiusKm * 10) / 10) && (
+                      <option value={Math.round(shape.radiusKm * 10) / 10}>
+                        {Math.round(shape.radiusKm * 10) / 10} km (Personalizado no mapa)
+                      </option>
+                    )}
+                </select>
+              </label>
+
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    ["pan", "Mover"],
+                    ["circle", "Raio"],
+                    ["polygon", "Polígono"],
+                  ] as const
+                ).map(([m, l]) => (
+                  <Button
+                    key={m}
+                    size="sm"
+                    variant={mode === m ? "default" : "outline"}
+                    onClick={() => setMode(m)}
+                  >
+                    {l}
+                  </Button>
+                ))}
+              </div>
+
+              <label className="block text-xs font-semibold text-foreground">
+                Nicho ou segmento de mercado
+                <Input
+                  className="mt-1"
+                  value={niche}
+                  maxLength={200}
+                  onChange={(e) => setNiche(e.target.value)}
+                  placeholder="Ex: pet shop, clínica, restaurante, oficina..."
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={aiBusy !== ""}
+                  onClick={() => void runAiTermSuggestions()}
+                >
+                  {aiBusy === "terms" ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                  )}
+                  Sugerir termos com IA
+                </Button>
+                {aiTerms.length > 0 && (
+                  <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold">
+                        {aiTerms.length} termos similares sugeridos (usados na busca)
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[10px]"
+                        onClick={() => setAiTerms([])}
                       >
-                        {c}
+                        Limpar
+                      </Button>
+                    </div>
+                    <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
+                      {aiTerms.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
+                          title="Remover termo sugerido"
+                          onClick={() => setAiTerms((p) => p.filter((x) => x !== t))}
+                        >
+                          {t} <span className="hover:text-destructive">×</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <Input
+                        className="h-7 text-[11px]"
+                        placeholder="Adicionar termo manualmente"
+                        value={customTerm}
+                        onChange={(e) => setCustomTerm(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && customTerm.trim()) {
+                            e.preventDefault();
+                            setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
+                            setCustomTerm("");
+                          }
+                        }}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[10px]"
+                        onClick={() => {
+                          if (!customTerm.trim()) return;
+                          setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
+                          setCustomTerm("");
+                        }}
+                      >
+                        Adicionar
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                <p className="text-[10px] text-muted-foreground">
+                  A IA gera até 30 variações do mesmo segmento. Remova as irrelevantes e adicione
+                  termos próprios; todos entram automaticamente na próxima busca.
+                </p>
+              </div>
+
+              <label className="block text-xs font-semibold text-foreground">
+                CNAE / Atividade econômica
+                <Input
+                  className="mt-1"
+                  value={cnaeQuery}
+                  onChange={(e) => setCnaeQuery(e.target.value)}
+                  placeholder="Código ou descrição (ex: 8640-2/02, laboratório)"
+                />
+                {cnaeQuery && (
+                  <div className="mt-1 max-h-32 overflow-y-auto rounded-md border bg-background text-xs">
+                    {searchCnae(cnaeQuery).map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => {
+                          if (!selectedCnaes.includes(c.code))
+                            setSelectedCnaes((p) => [...p, c.code]);
+                          setCnaeQuery("");
+                        }}
+                        className="block w-full px-2 py-1 text-left hover:bg-muted"
+                      >
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {c.code}
+                        </span>{" "}
+                        {c.description}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {selectedCnaes.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {selectedCnaes.map((code) => (
+                      <span
+                        key={code}
+                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary font-medium flex items-center gap-1"
+                      >
+                        {code}
                         <button
                           type="button"
-                          onClick={() => setMultiCities((p) => p.filter((x) => x !== c))}
+                          onClick={() => setSelectedCnaes((p) => p.filter((x) => x !== code))}
                           className="hover:text-destructive"
                         >
                           ×
@@ -1534,1707 +1982,1530 @@ export function DiscoveryPage() {
                       </span>
                     ))}
                   </div>
-                  <Button
-                    className="w-full h-9 font-bold text-xs"
-                    onClick={runMultiCity}
-                    disabled={busy || !multiCities.length}
-                  >
-                    {busy ? (
-                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Radar className="mr-2 h-3.5 w-3.5" />
-                    )}
-                    Buscar em {multiCities.length} cidade(s)
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            <label className="block text-xs font-semibold text-foreground">
-              Raio de busca (ao redor do centro)
-              <select
-                className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                value={shape?.type === "circle" ? Math.round(shape.radiusKm * 10) / 10 : radiusKm}
-                onChange={(e) => {
-                  const nextRadius = Number(e.target.value);
-                  setRadiusKm(nextRadius);
-                  const currentCenter = shape?.type === "circle" ? shape.center : CITIES[city]!;
-                  setShape({ type: "circle", center: currentCenter, radiusKm: nextRadius });
-                }}
-              >
-                <option value={5}>5 km (Bairros Centrais)</option>
-                <option value={15}>15 km (Grande parte da cidade)</option>
-                <option value={30}>30 km (Região Metropolitana)</option>
-                <option value={50}>50 km (Macrorregião)</option>
-                {shape?.type === "circle" &&
-                  ![5, 15, 30, 50].includes(Math.round(shape.radiusKm * 10) / 10) && (
-                    <option value={Math.round(shape.radiusKm * 10) / 10}>
-                      {Math.round(shape.radiusKm * 10) / 10} km (Personalizado no mapa)
-                    </option>
-                  )}
-              </select>
-            </label>
-
-            <div className="flex gap-1.5">
-              {(
-                [
-                  ["pan", "Mover"],
-                  ["circle", "Raio"],
-                  ["polygon", "Polígono"],
-                ] as const
-              ).map(([m, l]) => (
-                <Button
-                  key={m}
-                  size="sm"
-                  variant={mode === m ? "default" : "outline"}
-                  onClick={() => setMode(m)}
-                >
-                  {l}
-                </Button>
-              ))}
-            </div>
-
-            <label className="block text-xs font-semibold text-foreground">
-              Nicho ou segmento de mercado
-              <Input
-                className="mt-1"
-                value={niche}
-                maxLength={200}
-                onChange={(e) => setNiche(e.target.value)}
-                placeholder="Ex: pet shop, clínica, restaurante, oficina..."
-              />
-            </label>
-
-            <div className="space-y-1.5">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={aiBusy !== ""}
-                onClick={() => void runAiTermSuggestions()}
-              >
-                {aiBusy === "terms" ? (
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="mr-1.5 h-3.5 w-3.5 text-primary" />
                 )}
-                Sugerir termos com IA
-              </Button>
-              {aiTerms.length > 0 && (
-                <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold">
-                      {aiTerms.length} termos similares sugeridos (usados na busca)
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-2 text-[10px]"
-                      onClick={() => setAiTerms([])}
-                    >
-                      Limpar
-                    </Button>
-                  </div>
-                  <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
-                    {aiTerms.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
-                        title="Remover termo sugerido"
-                        onClick={() => setAiTerms((p) => p.filter((x) => x !== t))}
-                      >
-                        {t} <span className="hover:text-destructive">×</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-1.5">
-                    <Input
-                      className="h-7 text-[11px]"
-                      placeholder="Adicionar termo manualmente"
-                      value={customTerm}
-                      onChange={(e) => setCustomTerm(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && customTerm.trim()) {
-                          e.preventDefault();
-                          setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
-                          setCustomTerm("");
-                        }
-                      }}
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 px-2 text-[10px]"
-                      onClick={() => {
-                        if (!customTerm.trim()) return;
-                        setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
-                        setCustomTerm("");
-                      }}
-                    >
-                      Adicionar
-                    </Button>
-                  </div>
-                </div>
-              )}
-              <p className="text-[10px] text-muted-foreground">
-                A IA gera até 30 variações do mesmo segmento. Remova as irrelevantes e adicione
-                termos próprios; todos entram automaticamente na próxima busca.
-              </p>
-            </div>
+              </label>
 
-            <label className="block text-xs font-semibold text-foreground">
-              CNAE / Atividade econômica
-              <Input
-                className="mt-1"
-                value={cnaeQuery}
-                onChange={(e) => setCnaeQuery(e.target.value)}
-                placeholder="Código ou descrição (ex: 8640-2/02, laboratório)"
-              />
-              {cnaeQuery && (
-                <div className="mt-1 max-h-32 overflow-y-auto rounded-md border bg-background text-xs">
-                  {searchCnae(cnaeQuery).map((c) => (
-                    <button
-                      key={c.code}
-                      type="button"
-                      onClick={() => {
-                        if (!selectedCnaes.includes(c.code))
-                          setSelectedCnaes((p) => [...p, c.code]);
-                        setCnaeQuery("");
-                      }}
-                      className="block w-full px-2 py-1 text-left hover:bg-muted"
-                    >
-                      <span className="font-mono text-[10px] text-muted-foreground">{c.code}</span>{" "}
-                      {c.description}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {selectedCnaes.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {selectedCnaes.map((code) => (
+              {expand && terms.length > 1 && (
+                <div className="flex flex-wrap gap-1">
+                  {terms.slice(0, 6).map((t) => (
                     <span
-                      key={code}
-                      className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary font-medium flex items-center gap-1"
+                      key={t}
+                      className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium"
                     >
-                      {code}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCnaes((p) => p.filter((x) => x !== code))}
-                        className="hover:text-destructive"
-                      >
-                        ×
-                      </button>
+                      {t}
                     </span>
                   ))}
                 </div>
               )}
-            </label>
 
-            {expand && terms.length > 1 && (
-              <div className="flex flex-wrap gap-1">
-                {terms.slice(0, 6).map((t) => (
-                  <span
-                    key={t}
-                    className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium"
-                  >
-                    {t}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {quickRelated && quickRelated.length > 0 && (
-              <div className="space-y-1 pt-1">
-                <div className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                  <Layers className="h-3 w-3 text-primary" />
-                  <span>Categorias e vertentes relacionadas:</span>
+              {quickRelated && quickRelated.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <div className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                    <Layers className="h-3 w-3 text-primary" />
+                    <span>Categorias e vertentes relacionadas:</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {quickRelated.slice(0, 4).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setNiche(cat)}
+                        className="rounded-md bg-secondary/80 hover:bg-secondary px-2 py-0.5 text-[11px] text-secondary-foreground font-medium transition cursor-pointer"
+                        title="Explorar esta categoria relacionada separada"
+                      >
+                        + {cat}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {quickRelated.slice(0, 4).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setNiche(cat)}
-                      className="rounded-md bg-secondary/80 hover:bg-secondary px-2 py-0.5 text-[11px] text-secondary-foreground font-medium transition cursor-pointer"
-                      title="Explorar esta categoria relacionada separada"
+              )}
+
+              <Button
+                className="w-full h-10 font-bold"
+                onClick={() => runArea(false)}
+                disabled={busy || continuing}
+              >
+                {busy ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Radar className="mr-2 h-4 w-4" />
+                )}
+                {busy ? "Buscando estabelecimentos..." : "Descobrir leads reais"}
+              </Button>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Consulta gratuita e direta a dados reais do OpenStreetMap e Receita Federal.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <textarea
+              className="min-h-40 w-full rounded-xl border bg-background p-3 text-sm"
+              maxLength={60000}
+              value={bulk}
+              onChange={(e) => setBulk(e.target.value)}
+              placeholder={
+                "Cole CNPJs, sites ou nomes de empresas (um por linha):\n11.222.333/0001-81\nwww.empresa.com.br\nPadaria Porto Alegre"
+              }
+            />
+            <div className="space-y-2">
+              <Input
+                type="file"
+                accept=".csv,.xlsx,.xls,text/csv"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const preview = await parseSmartFile(file);
+                    setImportPreview(preview);
+                    setImportMapping(preview.mapping);
+                    toast.success(`${preview.totalRows} linhas detectadas. Revise o mapeamento.`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Falha ao ler CSV");
+                    setImportPreview(null);
+                  }
+                  e.target.value = "";
+                }}
+              />
+              {importPreview && (
+                <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+                  <p className="font-semibold">
+                    Mapeamento de colunas ({importPreview.totalRows} linhas)
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {importPreview.headers.map((h: string) => (
+                      <label key={h} className="flex items-center gap-1.5">
+                        <span className="truncate text-muted-foreground" title={h}>
+                          {h}
+                        </span>
+                        <select
+                          className="ml-auto rounded border bg-background px-1 py-0.5 text-xs"
+                          value={importMapping[h]}
+                          onChange={(e) => setImportMapping((p) => ({ ...p, [h]: e.target.value }))}
+                        >
+                          {Object.keys(CANONICAL_LABELS).map((f) => (
+                            <option key={f} value={f}>
+                              {CANONICAL_LABELS[f as CanonicalField]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        const rows = applyMapping(importPreview, importMapping as any);
+                        const valid = rows.filter((r) => validateImportedRow(r).ok);
+                        setLeads(
+                          valid.map((r, i) => ({
+                            key: `import_${i}`,
+                            name: r.name || r.company,
+                            categories: r.category ? [r.category] : [],
+                            category: r.category || "Comércio/Serviço",
+                            phones: r.phone
+                              ? [
+                                  {
+                                    e164: r.phone,
+                                    national: r.phone,
+                                    ddd: "",
+                                    type: "unknown" as const,
+                                    whatsappLikely: false,
+                                    sources: ["manual" as const],
+                                    confirmed: false,
+                                  },
+                                ]
+                              : [],
+                            emails: r.email
+                              ? [{ value: r.email, sources: ["manual" as const] }]
+                              : [],
+                            website: r.website,
+                            address: r.address,
+                            city: r.city,
+                            state: r.state,
+                            cep: r.cep,
+                            cnpj: r.cnpj,
+                            socials: {},
+                            sources: ["manual" as const],
+                            fieldSources: {},
+                            triggers: [],
+                            score: 50,
+                            reviews: [],
+                          })) as any,
+                        );
+                        setImportPreview(null);
+                        toast.success(`${valid.length} registro(s) importado(s).`);
+                      }}
                     >
-                      + {cat}
-                    </button>
-                  ))}
+                      Importar
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setImportPreview(null)}>
+                      Cancelar
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            <Button
-              className="w-full h-10 font-bold"
-              onClick={() => runArea(false)}
-              disabled={busy || continuing}
-            >
+            <Button onClick={runBulk} disabled={busy}>
               {busy ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
-                <Radar className="mr-2 h-4 w-4" />
+                <Sparkles className="mr-2 h-4 w-4" />
               )}
-              {busy ? "Buscando estabelecimentos..." : "Descobrir leads reais"}
+              Processar lista de forma síncrona
             </Button>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Consulta gratuita e direta a dados reais do OpenStreetMap e Receita Federal.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <textarea
-            className="min-h-40 w-full rounded-xl border bg-background p-3 text-sm"
-            maxLength={60000}
-            value={bulk}
-            onChange={(e) => setBulk(e.target.value)}
-            placeholder={
-              "Cole CNPJs, sites ou nomes de empresas (um por linha):\n11.222.333/0001-81\nwww.empresa.com.br\nPadaria Porto Alegre"
-            }
-          />
-          <div className="space-y-2">
-            <Input
-              type="file"
-              accept=".csv,.xlsx,.xls,text/csv"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                try {
-                  const preview = await parseSmartFile(file);
-                  setImportPreview(preview);
-                  setImportMapping(preview.mapping);
-                  toast.success(`${preview.totalRows} linhas detectadas. Revise o mapeamento.`);
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Falha ao ler CSV");
-                  setImportPreview(null);
-                }
-                e.target.value = "";
-              }}
-            />
-            {importPreview && (
-              <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
-                <p className="font-semibold">
-                  Mapeamento de colunas ({importPreview.totalRows} linhas)
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {importPreview.headers.map((h: string) => (
-                    <label key={h} className="flex items-center gap-1.5">
-                      <span className="truncate text-muted-foreground" title={h}>
-                        {h}
-                      </span>
-                      <select
-                        className="ml-auto rounded border bg-background px-1 py-0.5 text-xs"
-                        value={importMapping[h]}
-                        onChange={(e) => setImportMapping((p) => ({ ...p, [h]: e.target.value }))}
-                      >
-                        {Object.keys(CANONICAL_LABELS).map((f) => (
-                          <option key={f} value={f}>
-                            {CANONICAL_LABELS[f as CanonicalField]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      const rows = applyMapping(importPreview, importMapping as any);
-                      const valid = rows.filter((r) => validateImportedRow(r).ok);
-                      setLeads(
-                        valid.map((r, i) => ({
-                          key: `import_${i}`,
-                          name: r.name || r.company,
-                          categories: r.category ? [r.category] : [],
-                          category: r.category || "Comércio/Serviço",
-                          phones: r.phone
-                            ? [
-                                {
-                                  e164: r.phone,
-                                  national: r.phone,
-                                  ddd: "",
-                                  type: "unknown" as const,
-                                  whatsappLikely: false,
-                                  sources: ["manual" as const],
-                                  confirmed: false,
-                                },
-                              ]
-                            : [],
-                          emails: r.email ? [{ value: r.email, sources: ["manual" as const] }] : [],
-                          website: r.website,
-                          address: r.address,
-                          city: r.city,
-                          state: r.state,
-                          cep: r.cep,
-                          cnpj: r.cnpj,
-                          socials: {},
-                          sources: ["manual" as const],
-                          fieldSources: {},
-                          triggers: [],
-                          score: 50,
-                          reviews: [],
-                        })) as any,
-                      );
-                      setImportPreview(null);
-                      toast.success(`${valid.length} registro(s) importado(s).`);
-                    }}
-                  >
-                    Importar
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setImportPreview(null)}>
-                    Cancelar
-                  </Button>
-                </div>
-              </div>
+            {pending.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Itens não localizados ({pending.length}): {pending.slice(0, 5).join(", ")}
+              </p>
             )}
           </div>
+        )}
 
-          <Button onClick={runBulk} disabled={busy}>
-            {busy ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="mr-2 h-4 w-4" />
-            )}
-            Processar lista de forma síncrona
-          </Button>
-          {pending.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              Itens não localizados ({pending.length}): {pending.slice(0, 5).join(", ")}
-            </p>
-          )}
-        </div>
-      )}
+        {note && (
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm text-foreground font-medium">
+            {note}
+          </div>
+        )}
 
-      {note && (
-        <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm text-foreground font-medium">
-          {note}
-        </div>
-      )}
-
-      {searchStats && (
-        <div className="space-y-2.5 p-3.5 rounded-xl border bg-card/60 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
-            <div className="flex items-center gap-2 font-semibold text-foreground">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              <span>Varredura: {leads.length} empresas consolidadas</span>
-              {searchStats.duplicatesIgnored != null && searchStats.duplicatesIgnored > 0 && (
-                <span className="text-muted-foreground font-normal">
-                  ({searchStats.duplicatesIgnored} duplicações mescladas)
-                </span>
-              )}
-            </div>
-            {searchStats.cellsPending != null && (
-              <div className="flex items-center gap-2">
-                <span className="bg-primary/10 text-primary px-2.5 py-0.5 rounded-full font-medium">
-                  {searchStats.cellsCompleted || searchStats.cells} regiões varridas
-                </span>
-                {searchStats.cellsPending > 0 ? (
-                  <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 px-2.5 py-0.5 rounded-full font-medium">
-                    {searchStats.cellsPending} quadrantes na fila
-                  </span>
-                ) : (
-                  <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-medium">
-                    100% da área concluída
+        {searchStats && (
+          <div className="space-y-2.5 p-3.5 rounded-xl border bg-card/60 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+              <div className="flex items-center gap-2 font-semibold text-foreground">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                <span>Varredura: {leads.length} empresas consolidadas</span>
+                {searchStats.duplicatesIgnored != null && searchStats.duplicatesIgnored > 0 && (
+                  <span className="text-muted-foreground font-normal">
+                    ({searchStats.duplicatesIgnored} duplicações mescladas)
                   </span>
                 )}
               </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <span className="font-semibold text-muted-foreground mr-1">Fontes consultadas:</span>
-            {searchStats.sources && searchStats.sources.googlePlaces > 0 && (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-medium"
-              >
-                <Sparkles className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-                Google Places: {searchStats.sources.googlePlaces}
-              </Badge>
-            )}
-            {searchStats.sources && searchStats.sources.osm > 0 && (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium"
-              >
-                <MapPin className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                Mapa / OSM: {searchStats.sources.osm}
-              </Badge>
-            )}
-            {searchStats.sources && searchStats.sources.web > 0 && (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 font-medium"
-              >
-                <Globe className="h-3 w-3 text-purple-600 dark:text-purple-400" />
-                Presença Web: {searchStats.sources.web}
-              </Badge>
-            )}
-            {searchStats.sources && searchStats.sources.receita > 0 && (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium"
-              >
-                <Building2 className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                Receita Federal: {searchStats.sources.receita}
-              </Badge>
-            )}
-          </div>
-        </div>
-      )}
-
-      {searchStats && !searchStats.hasGoogleKey && (
-        <div className="flex items-center justify-between rounded-xl border border-muted bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
-          <div className="flex items-center gap-2">
-            <Info className="h-4 w-4 text-primary shrink-0" />
-            <span>
-              <strong>Modo Gratuito Ativo:</strong> Exibindo dados públicos do OpenStreetMap e Web.
-              Para turbinar com avaliações e telefones diretos do Google Maps, conecte sua chave.
-            </span>
-          </div>
-          <Link
-            to="/integracoes"
-            className="font-semibold text-primary underline ml-2 shrink-0 hover:opacity-80"
-          >
-            Configurar Google Places
-          </Link>
-        </div>
-      )}
-
-      {enrichStats && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-800 dark:text-emerald-200 font-semibold">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span>
-              <strong>Enriquecimento em lote concluído com sucesso:</strong> {enrichStats.cnpjs}{" "}
-              CNPJ(s) verificados, {enrichStats.whatsapps} WhatsApp(s) e {enrichStats.sites} sites
-              analisados.
-            </span>
-          </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 text-xs text-emerald-800 dark:text-emerald-200"
-            onClick={() => setEnrichStats(null)}
-          >
-            Fechar
-          </Button>
-        </div>
-      )}
-
-      {enrichProgress && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 font-semibold animate-pulse">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {enrichProgress}
-        </div>
-      )}
-
-      {leads.length > 0 && (
-        <div className="space-y-3.5">
-          {/* Relatório de Atualização da Pesquisa */}
-          {updateReport && (
-            <div className="rounded-2xl border border-blue-500/30 bg-blue-500/5 p-4 text-xs text-foreground space-y-3 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-500/20 pb-2.5">
-                <div className="flex items-center gap-2 font-bold text-sm text-blue-900 dark:text-blue-300">
-                  <RefreshCw className="h-4 w-4 text-blue-600 animate-spin-reverse" />
-                  <span>
-                    Relatório da Atualização (
-                    {updateReport.mode === "full_discovery"
-                      ? "Redescoberta Completa"
-                      : "Atualização Rápida de Dados"}
-                    )
-                  </span>
-                </div>
+              {searchStats.cellsPending != null && (
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                    <Clock className="h-3 w-3" />{" "}
-                    {new Date(updateReport.timestamp).toLocaleTimeString("pt-BR")}
+                  <span className="bg-primary/10 text-primary px-2.5 py-0.5 rounded-full font-medium">
+                    {searchStats.cellsCompleted || searchStats.cells} regiões varridas
                   </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-xs"
-                    onClick={() => setUpdateReport(null)}
-                  >
-                    Fechar
-                  </Button>
+                  {searchStats.cellsPending > 0 ? (
+                    <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 px-2.5 py-0.5 rounded-full font-medium">
+                      {searchStats.cellsPending} quadrantes na fila
+                    </span>
+                  ) : (
+                    <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-medium">
+                      100% da área concluída
+                    </span>
+                  )}
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
-                <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">
-                    Novas Empresas
-                  </span>
-                  <span className="text-lg font-extrabold text-emerald-600">
-                    +{updateReport.newLeadsCount}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">
-                    Empresas Atualizadas
-                  </span>
-                  <span className="text-lg font-extrabold text-blue-600">
-                    {updateReport.updatedLeadsCount}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">
-                    Novas Filiais Identificadas
-                  </span>
-                  <span className="text-lg font-extrabold text-purple-600">
-                    {updateReport.newBranchesCount}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
-                  <span className="block text-muted-foreground text-[11px] font-medium">
-                    Duplicações Evitadas
-                  </span>
-                  <span className="text-lg font-extrabold text-amber-600">
-                    {updateReport.duplicatesAvoided}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-muted-foreground">
-                <span>
-                  Novos contatos adicionados:{" "}
-                  <strong className="text-foreground">{updateReport.newContactsCount}</strong>
-                </span>
-                <span>
-                  Campos complementados:{" "}
-                  <strong className="text-foreground">
-                    {updateReport.complementedFieldsCount}
-                  </strong>
-                </span>
-                <span>
-                  Empresas inalteradas:{" "}
-                  <strong className="text-foreground">{updateReport.unchangedLeadsCount}</strong>
-                </span>
-                {updateReport.conflictsCount > 0 && (
-                  <span className="text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-md">
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />{" "}
-                    {updateReport.conflictsCount} divergência(s) detectada(s)
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Barra de Ações em Lote e Atualização Inteligente */}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                setSel(
-                  sel.size === displayedLeads.length
-                    ? new Set()
-                    : new Set(displayedLeads.map((l) => l.key)),
-                )
-              }
-            >
-              {sel.size === displayedLeads.length ? "Desmarcar todos" : "Selecionar todos"}
-            </Button>
-
-            {/* BOTÃO ATUALIZAR PESQUISA (COMPLETO) */}
-            <Button
-              size="sm"
-              variant="default"
-              disabled={updatingSearch || busy}
-              onClick={() => handleUpdateSearch("full_discovery")}
-              className="gap-1.5 font-bold shadow-xs bg-blue-600 hover:bg-blue-700 text-white"
-              title="Reexecuta a varredura geográfica incorporando novas empresas e filiais, sem duplicar as existentes"
-            >
-              {updatingSearch ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
               )}
-              Atualizar pesquisa
-            </Button>
+            </div>
 
-            {/* BOTÃO ATUALIZAR DADOS (RÁPIDO) */}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <span className="font-semibold text-muted-foreground mr-1">Fontes consultadas:</span>
+              {searchStats.sources && searchStats.sources.googlePlaces > 0 && (
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-medium"
+                >
+                  <Sparkles className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                  Google Places: {searchStats.sources.googlePlaces}
+                </Badge>
+              )}
+              {searchStats.sources && searchStats.sources.osm > 0 && (
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium"
+                >
+                  <MapPin className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                  Mapa / OSM: {searchStats.sources.osm}
+                </Badge>
+              )}
+              {searchStats.sources && searchStats.sources.web > 0 && (
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 font-medium"
+                >
+                  <Globe className="h-3 w-3 text-purple-600 dark:text-purple-400" />
+                  Presença Web: {searchStats.sources.web}
+                </Badge>
+              )}
+              {searchStats.sources && searchStats.sources.receita > 0 && (
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium"
+                >
+                  <Building2 className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                  Receita Federal: {searchStats.sources.receita}
+                </Badge>
+              )}
+            </div>
+          </div>
+        )}
+
+        {searchStats && !searchStats.hasGoogleKey && (
+          <div className="flex items-center justify-between rounded-xl border border-muted bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <Info className="h-4 w-4 text-primary shrink-0" />
+              <span>
+                <strong>Modo Gratuito Ativo:</strong> Exibindo dados públicos do OpenStreetMap e
+                Web. Para turbinar com avaliações e telefones diretos do Google Maps, conecte sua
+                chave.
+              </span>
+            </div>
+            <Link
+              to="/integracoes"
+              className="font-semibold text-primary underline ml-2 shrink-0 hover:opacity-80"
+            >
+              Configurar Google Places
+            </Link>
+          </div>
+        )}
+
+        {enrichStats && (
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-800 dark:text-emerald-200 font-semibold">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>
+                <strong>Enriquecimento em lote concluído com sucesso:</strong> {enrichStats.cnpjs}{" "}
+                CNPJ(s) verificados, {enrichStats.whatsapps} WhatsApp(s) e {enrichStats.sites} sites
+                analisados.
+              </span>
+            </div>
             <Button
               size="sm"
-              variant="outline"
-              disabled={updatingSearch || busy}
-              onClick={() => handleUpdateSearch("data_only")}
-              className="gap-1.5 font-semibold border-blue-500/30 text-blue-700 dark:text-blue-300 hover:bg-blue-500/10"
-              title="Atualiza e complementa os dados cadastrais das empresas já encontradas nesta pesquisa"
+              variant="ghost"
+              className="h-7 text-xs text-emerald-800 dark:text-emerald-200"
+              onClick={() => setEnrichStats(null)}
             >
-              <Zap className="h-3.5 w-3.5 text-blue-600" />
-              Atualizar apenas dados
+              Fechar
             </Button>
+          </div>
+        )}
 
-            {lastUpdatedDate && (
-              <span className="text-[11px] text-muted-foreground flex items-center gap-1 px-1">
-                <Clock className="h-3 w-3 text-muted-foreground" />
-                Atualizado às {lastUpdatedDate}
-              </span>
+        {enrichProgress && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 font-semibold animate-pulse">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {enrichProgress}
+          </div>
+        )}
+
+        {leads.length > 0 && (
+          <div className="space-y-3.5">
+            {/* Relatório de Atualização da Pesquisa */}
+            {updateReport && (
+              <div className="rounded-2xl border border-blue-500/30 bg-blue-500/5 p-4 text-xs text-foreground space-y-3 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-500/20 pb-2.5">
+                  <div className="flex items-center gap-2 font-bold text-sm text-blue-900 dark:text-blue-300">
+                    <RefreshCw className="h-4 w-4 text-blue-600 animate-spin-reverse" />
+                    <span>
+                      Relatório da Atualização (
+                      {updateReport.mode === "full_discovery"
+                        ? "Redescoberta Completa"
+                        : "Atualização Rápida de Dados"}
+                      )
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                      <Clock className="h-3 w-3" />{" "}
+                      {new Date(updateReport.timestamp).toLocaleTimeString("pt-BR")}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs"
+                      onClick={() => setUpdateReport(null)}
+                    >
+                      Fechar
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center text-xs">
+                  <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
+                    <span className="block text-muted-foreground text-[11px] font-medium">
+                      Novas Empresas
+                    </span>
+                    <span className="text-lg font-extrabold text-emerald-600">
+                      +{updateReport.newLeadsCount}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
+                    <span className="block text-muted-foreground text-[11px] font-medium">
+                      Empresas Atualizadas
+                    </span>
+                    <span className="text-lg font-extrabold text-blue-600">
+                      {updateReport.updatedLeadsCount}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
+                    <span className="block text-muted-foreground text-[11px] font-medium">
+                      Novas Filiais Identificadas
+                    </span>
+                    <span className="text-lg font-extrabold text-purple-600">
+                      {updateReport.newBranchesCount}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-background border shadow-2xs">
+                    <span className="block text-muted-foreground text-[11px] font-medium">
+                      Duplicações Evitadas
+                    </span>
+                    <span className="text-lg font-extrabold text-amber-600">
+                      {updateReport.duplicatesAvoided}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-muted-foreground">
+                  <span>
+                    Novos contatos adicionados:{" "}
+                    <strong className="text-foreground">{updateReport.newContactsCount}</strong>
+                  </span>
+                  <span>
+                    Campos complementados:{" "}
+                    <strong className="text-foreground">
+                      {updateReport.complementedFieldsCount}
+                    </strong>
+                  </span>
+                  <span>
+                    Empresas inalteradas:{" "}
+                    <strong className="text-foreground">{updateReport.unchangedLeadsCount}</strong>
+                  </span>
+                  {updateReport.conflictsCount > 0 && (
+                    <span className="text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-md">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />{" "}
+                      {updateReport.conflictsCount} divergência(s) detectada(s)
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
 
-            {cursor?.hasMore && (
+            {/* Barra de Ações em Lote e Atualização Inteligente */}
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 variant="outline"
-                disabled={continuing || busy}
-                onClick={() => runArea(true)}
-                className="gap-2 border-primary/40 bg-primary/10 text-primary font-bold hover:bg-primary/20"
+                onClick={() =>
+                  setSel(
+                    sel.size === displayedLeads.length
+                      ? new Set()
+                      : new Set(displayedLeads.map((l) => l.key)),
+                  )
+                }
               >
-                {continuing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Compass className="h-4 w-4 text-primary" />
-                )}
-                Continuar varredura ({cursor.pendingCells.length} quadrantes pendentes)
+                {sel.size === displayedLeads.length ? "Desmarcar todos" : "Selecionar todos"}
               </Button>
-            )}
 
-            <Button
-              size="sm"
-              variant="default"
-              disabled={enrichingBatch}
-              onClick={() => runBatchEnrich(false)}
-              className="gap-1.5 font-bold shadow-xs bg-amber-600 hover:bg-amber-700 text-white"
-            >
-              {enrichingBatch ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Zap className="h-3.5 w-3.5 text-white" />
-              )}
-              Enriquecer todas ({leads.length})
-            </Button>
-
-            {chosen.length > 0 && (
+              {/* BOTÃO ATUALIZAR PESQUISA (COMPLETO) */}
               <Button
                 size="sm"
-                variant="secondary"
-                disabled={enrichingBatch}
-                onClick={() => runBatchEnrich(true)}
-                className="gap-1.5 font-semibold"
+                variant="default"
+                disabled={updatingSearch || busy}
+                onClick={() => handleUpdateSearch("full_discovery")}
+                className="gap-1.5 font-bold shadow-xs bg-blue-600 hover:bg-blue-700 text-white"
+                title="Reexecuta a varredura geográfica incorporando novas empresas e filiais, sem duplicar as existentes"
               >
-                <Zap className="h-3.5 w-3.5 text-amber-500" />
-                Enriquecer selecionadas ({chosen.length})
+                {updatingSearch ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                Atualizar pesquisa
               </Button>
+
+              {/* BOTÃO ATUALIZAR DADOS (RÁPIDO) */}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={updatingSearch || busy}
+                onClick={() => handleUpdateSearch("data_only")}
+                className="gap-1.5 font-semibold border-blue-500/30 text-blue-700 dark:text-blue-300 hover:bg-blue-500/10"
+                title="Atualiza e complementa os dados cadastrais das empresas já encontradas nesta pesquisa"
+              >
+                <Zap className="h-3.5 w-3.5 text-blue-600" />
+                Atualizar apenas dados
+              </Button>
+
+              {lastUpdatedDate && (
+                <span className="text-[11px] text-muted-foreground flex items-center gap-1 px-1">
+                  <Clock className="h-3 w-3 text-muted-foreground" />
+                  Atualizado às {lastUpdatedDate}
+                </span>
+              )}
+
+              {cursor?.hasMore && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={continuing || busy}
+                  onClick={() => runArea(true)}
+                  className="gap-2 border-primary/40 bg-primary/10 text-primary font-bold hover:bg-primary/20"
+                >
+                  {continuing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Compass className="h-4 w-4 text-primary" />
+                  )}
+                  Continuar varredura ({cursor.pendingCells.length} quadrantes pendentes)
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                variant="default"
+                disabled={enrichingBatch}
+                onClick={() => runBatchEnrich(false)}
+                className="gap-1.5 font-bold shadow-xs bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                {enrichingBatch ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Zap className="h-3.5 w-3.5 text-white" />
+                )}
+                Enriquecer todas ({leads.length})
+              </Button>
+
+              {chosen.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={enrichingBatch}
+                  onClick={() => runBatchEnrich(true)}
+                  className="gap-1.5 font-semibold"
+                >
+                  <Zap className="h-3.5 w-3.5 text-amber-500" />
+                  Enriquecer selecionadas ({chosen.length})
+                </Button>
+              )}
+
+              <Button
+                size="sm"
+                disabled={!chosen.length || busy}
+                onClick={toPipeline}
+                className="font-semibold"
+              >
+                Enviar {chosen.length} ao funil
+              </Button>
+
+              <Button size="sm" variant="outline" disabled={!chosen.length || busy} onClick={save}>
+                Salvar ficha completa
+              </Button>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const name = prompt("Nome da pesquisa:");
+                  if (!name) return;
+                  const s = saveSearch({
+                    name,
+                    tenantId: app.tenantId || "default",
+                    createdBy: (app as any).currentUserId || "anon",
+                    params: {
+                      niches: niche
+                        .split(",")
+                        .map((x) => x.trim())
+                        .filter(Boolean),
+                      cities: multiCities.length ? multiCities : [city],
+                      state,
+                      radiusKm,
+                      expand,
+                      contactFilter,
+                      cnaes: selectedCnaes,
+                    },
+                    shared: false,
+                  });
+                  toast.success(`Pesquisa "${s.name}" salva.`);
+                }}
+              >
+                Salvar pesquisa
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => exportLeadsCsv(leads as any)}>
+                <Download className="mr-1.5 h-4 w-4" />
+                CSV completo
+              </Button>
+            </div>
+
+            {compareMode && compareKeys.size >= 2 && (
+              <div className="rounded-xl border bg-card p-3 text-xs space-y-2 overflow-x-auto">
+                <div className="flex items-center justify-between">
+                  <p className="font-semibold">Comparação ({compareKeys.size} empresas)</p>
+                  <Button size="sm" variant="ghost" onClick={() => setCompareKeys(new Set())}>
+                    Limpar
+                  </Button>
+                </div>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b">
+                      <th className="py-1 text-left">Campo</th>
+                      {leads
+                        .filter((l) => compareKeys.has(l.key))
+                        .map((l) => (
+                          <th key={l.key} className="py-1 text-left">
+                            {l.name}
+                          </th>
+                        ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {buildComparison(leads.filter((l) => compareKeys.has(l.key))).map((row) => (
+                      <tr key={row.field} className="border-b">
+                        <td className="py-1 font-medium">{row.field}</td>
+                        {row.values.map((v, i) => (
+                          <td
+                            key={i}
+                            className={`py-1 ${row.highlight ? "text-primary font-semibold" : ""}`}
+                          >
+                            {v ?? "—"}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
 
-            <Button
-              size="sm"
-              disabled={!chosen.length || busy}
-              onClick={toPipeline}
-              className="font-semibold"
-            >
-              Enviar {chosen.length} ao funil
-            </Button>
-
-            <Button size="sm" variant="outline" disabled={!chosen.length || busy} onClick={save}>
-              Salvar ficha completa
-            </Button>
-
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                const name = prompt("Nome da pesquisa:");
-                if (!name) return;
-                const s = saveSearch({
-                  name,
-                  tenantId: app.tenantId || "default",
-                  createdBy: (app as any).currentUserId || "anon",
-                  params: {
-                    niches: niche
-                      .split(",")
-                      .map((x) => x.trim())
-                      .filter(Boolean),
-                    cities: multiCities.length ? multiCities : [city],
-                    state,
-                    radiusKm,
-                    expand,
-                    contactFilter,
-                    cnaes: selectedCnaes,
-                  },
-                  shared: false,
-                });
-                toast.success(`Pesquisa "${s.name}" salva.`);
-              }}
-            >
-              Salvar pesquisa
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => exportLeadsCsv(leads as any)}>
-              <Download className="mr-1.5 h-4 w-4" />
-              CSV completo
-            </Button>
-          </div>
-
-          {compareMode && compareKeys.size >= 2 && (
-            <div className="rounded-xl border bg-card p-3 text-xs space-y-2 overflow-x-auto">
-              <div className="flex items-center justify-between">
-                <p className="font-semibold">Comparação ({compareKeys.size} empresas)</p>
-                <Button size="sm" variant="ghost" onClick={() => setCompareKeys(new Set())}>
-                  Limpar
-                </Button>
-              </div>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b">
-                    <th className="py-1 text-left">Campo</th>
-                    {leads
-                      .filter((l) => compareKeys.has(l.key))
-                      .map((l) => (
-                        <th key={l.key} className="py-1 text-left">
-                          {l.name}
-                        </th>
-                      ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {buildComparison(leads.filter((l) => compareKeys.has(l.key))).map((row) => (
-                    <tr key={row.field} className="border-b">
-                      <td className="py-1 font-medium">{row.field}</td>
-                      {row.values.map((v, i) => (
-                        <td
-                          key={i}
-                          className={`py-1 ${row.highlight ? "text-primary font-semibold" : ""}`}
-                        >
-                          {v ?? "—"}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Barra de Filtros Empresariais, Situação de Atualização e Ordenação */}
-          <div className="flex flex-col gap-2.5 p-3 rounded-xl border bg-card/60 shadow-2xs">
-            {/* Linha 1: Filtros de Situação e Atualização */}
-            <div className="flex flex-wrap items-center gap-1.5 border-b pb-2">
-              <span className="text-xs font-semibold text-muted-foreground mr-1">
-                Situação / Atualização:
-              </span>
-              <button
-                type="button"
-                onClick={() => setUpdateFilter("todas")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                  updateFilter === "todas"
-                    ? "bg-secondary text-secondary-foreground shadow-xs font-bold"
-                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                Todas ({updateCounts.todas})
-              </button>
-              <button
-                type="button"
-                onClick={() => setUpdateFilter("novas")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                  updateFilter === "novas"
-                    ? "bg-emerald-600 text-white shadow-xs"
-                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                Novas nesta atualização ({updateCounts.novas})
-              </button>
-              <button
-                type="button"
-                onClick={() => setUpdateFilter("atualizadas")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                  updateFilter === "atualizadas"
-                    ? "bg-blue-600 text-white shadow-xs"
-                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                Atualizadas ({updateCounts.atualizadas})
-              </button>
-              <button
-                type="button"
-                onClick={() => setUpdateFilter("desatualizadas")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                  updateFilter === "desatualizadas"
-                    ? "bg-amber-600 text-white shadow-xs"
-                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                Dados desatualizados ({updateCounts.desatualizadas})
-              </button>
-              <button
-                type="button"
-                onClick={() => setUpdateFilter("incompletas")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                  updateFilter === "incompletas"
-                    ? "bg-purple-600 text-white shadow-xs"
-                    : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                Incompletas ({updateCounts.incompletas})
-              </button>
-              {updateCounts.conflitos > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setUpdateFilter("conflitos")}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    updateFilter === "conflitos"
-                      ? "bg-red-600 text-white shadow-xs"
-                      : "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"
-                  }`}
-                >
-                  Divergências ({updateCounts.conflitos})
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <span className="text-xs font-semibold text-muted-foreground mr-1">
-                Contato/dados:
-              </span>
-              {(
-                [
-                  "todos",
-                  "com_whatsapp",
-                  "com_email",
-                  "com_site",
-                  "com_cnpj",
-                  "com_telefone",
-                  "analisadas",
-                  "melhor_qualidade",
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setContactFilter(f)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    contactFilter === f
-                      ? "bg-primary text-primary-foreground shadow-xs"
-                      : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  {f === "todos"
-                    ? "Todos"
-                    : f === "com_whatsapp"
-                      ? "Com WhatsApp"
-                      : f === "com_email"
-                        ? "Com e-mail"
-                        : f === "com_site"
-                          ? "Com site"
-                          : f === "com_cnpj"
-                            ? "Com CNPJ"
-                            : f === "com_telefone"
-                              ? "Com telefone"
-                              : f === "analisadas"
-                                ? "Analisadas"
-                                : "Melhor qualidade"}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
+            {/* Barra de Filtros Empresariais, Situação de Atualização e Ordenação */}
+            <div className="flex flex-col gap-2.5 p-3 rounded-xl border bg-card/60 shadow-2xs">
+              {/* Linha 1: Filtros de Situação e Atualização */}
+              <div className="flex flex-wrap items-center gap-1.5 border-b pb-2">
                 <span className="text-xs font-semibold text-muted-foreground mr-1">
-                  Porte e estrutura:
+                  Situação / Atualização:
                 </span>
                 <button
                   type="button"
-                  onClick={() => setEnterpriseFilter("todas")}
+                  onClick={() => setUpdateFilter("todas")}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    enterpriseFilter === "todas"
-                      ? "bg-primary text-primary-foreground shadow-xs"
+                    updateFilter === "todas"
+                      ? "bg-secondary text-secondary-foreground shadow-xs font-bold"
                       : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  Todas ({filterCounts.todas})
+                  Todas ({updateCounts.todas})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEnterpriseFilter("redes")}
+                  onClick={() => setUpdateFilter("novas")}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    enterpriseFilter === "redes"
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  Redes e franquias ({filterCounts.redes})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEnterpriseFilter("independentes")}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    enterpriseFilter === "independentes"
+                    updateFilter === "novas"
                       ? "bg-emerald-600 text-white shadow-xs"
                       : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  Empresas independentes ({filterCounts.independentes})
+                  Novas nesta atualização ({updateCounts.novas})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEnterpriseFilter("matrizes")}
+                  onClick={() => setUpdateFilter("atualizadas")}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    enterpriseFilter === "matrizes"
-                      ? "bg-purple-600 text-white shadow-xs"
+                    updateFilter === "atualizadas"
+                      ? "bg-blue-600 text-white shadow-xs"
                       : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  Matrizes ({filterCounts.matrizes})
+                  Atualizadas ({updateCounts.atualizadas})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEnterpriseFilter("filiais")}
+                  onClick={() => setUpdateFilter("desatualizadas")}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    enterpriseFilter === "filiais"
+                    updateFilter === "desatualizadas"
                       ? "bg-amber-600 text-white shadow-xs"
                       : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  Filiais ({filterCounts.filiais})
+                  Dados desatualizados ({updateCounts.desatualizadas})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEnterpriseFilter("grandes")}
+                  onClick={() => setUpdateFilter("incompletas")}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    enterpriseFilter === "grandes"
-                      ? "bg-indigo-600 text-white shadow-xs"
+                    updateFilter === "incompletas"
+                      ? "bg-purple-600 text-white shadow-xs"
                       : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  Grandes ({filterCounts.grandes})
+                  Incompletas ({updateCounts.incompletas})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setEnterpriseFilter("pmes")}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                    enterpriseFilter === "pmes"
-                      ? "bg-teal-600 text-white shadow-xs"
-                      : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  PMEs ({filterCounts.pmes})
-                </button>
+                {updateCounts.conflitos > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateFilter("conflitos")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      updateFilter === "conflitos"
+                        ? "bg-red-600 text-white shadow-xs"
+                        : "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"
+                    }`}
+                  >
+                    Divergências ({updateCounts.conflitos})
+                  </button>
+                )}
               </div>
 
-              {/* Seletor de Ordenação */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="text-xs font-semibold text-muted-foreground">Ordenar:</span>
-                <select
-                  value={sortMode}
-                  onChange={(e) => setSortMode(e.target.value as SortMode)}
-                  aria-label="Critério de ordenação de resultados"
-                  className="rounded-lg border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs focus:ring-1 focus:ring-primary focus:outline-none cursor-pointer"
-                >
-                  <option value="recomendada">
-                    Recomendada (Relevância + Potencial + Diversidade)
-                  </option>
-                  <option value="relevancia">Mais relevantes para o nicho</option>
-                  <option value="potencial">Maior potencial comercial Alliar</option>
-                  <option value="porte">Maiores empresas</option>
-                  <option value="redes">Redes e franquias</option>
-                  <option value="independentes">Empresas independentes</option>
-                  <option value="completude">Mais informações disponíveis</option>
-                  <option value="recentes">Mais recentes descobertas</option>
-                </select>
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-xs font-semibold text-muted-foreground mr-1">
+                  Contato/dados:
+                </span>
+                {(
+                  [
+                    "todos",
+                    "com_whatsapp",
+                    "com_email",
+                    "com_site",
+                    "com_cnpj",
+                    "com_telefone",
+                    "analisadas",
+                    "melhor_qualidade",
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setContactFilter(f)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      contactFilter === f
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    {f === "todos"
+                      ? "Todos"
+                      : f === "com_whatsapp"
+                        ? "Com WhatsApp"
+                        : f === "com_email"
+                          ? "Com e-mail"
+                          : f === "com_site"
+                            ? "Com site"
+                            : f === "com_cnpj"
+                              ? "Com CNPJ"
+                              : f === "com_telefone"
+                                ? "Com telefone"
+                                : f === "analisadas"
+                                  ? "Analisadas"
+                                  : "Melhor qualidade"}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-semibold text-muted-foreground mr-1">
+                    Porte e estrutura:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEnterpriseFilter("todas")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      enterpriseFilter === "todas"
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    Todas ({filterCounts.todas})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnterpriseFilter("redes")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      enterpriseFilter === "redes"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    Redes e franquias ({filterCounts.redes})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnterpriseFilter("independentes")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      enterpriseFilter === "independentes"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    Empresas independentes ({filterCounts.independentes})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnterpriseFilter("matrizes")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      enterpriseFilter === "matrizes"
+                        ? "bg-purple-600 text-white shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    Matrizes ({filterCounts.matrizes})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnterpriseFilter("filiais")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      enterpriseFilter === "filiais"
+                        ? "bg-amber-600 text-white shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    Filiais ({filterCounts.filiais})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnterpriseFilter("grandes")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      enterpriseFilter === "grandes"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    Grandes ({filterCounts.grandes})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnterpriseFilter("pmes")}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      enterpriseFilter === "pmes"
+                        ? "bg-teal-600 text-white shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    PMEs ({filterCounts.pmes})
+                  </button>
+                </div>
+
+                {/* Seletor de Ordenação */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-muted-foreground">Ordenar:</span>
+                  <select
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as SortMode)}
+                    aria-label="Critério de ordenação de resultados"
+                    className="rounded-lg border bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs focus:ring-1 focus:ring-primary focus:outline-none cursor-pointer"
+                  >
+                    <option value="recomendada">
+                      Recomendada (Relevância + Potencial + Diversidade)
+                    </option>
+                    <option value="relevancia">Mais relevantes para o nicho</option>
+                    <option value="potencial">Maior potencial comercial Alliar</option>
+                    <option value="porte">Maiores empresas</option>
+                    <option value="redes">Redes e franquias</option>
+                    <option value="independentes">Empresas independentes</option>
+                    <option value="completude">Mais informações disponíveis</option>
+                    <option value="recentes">Mais recentes descobertas</option>
+                  </select>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-            {displayedLeads.map((l) => {
-              const mainPhone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
-              const phoneDigits = (mainPhone?.e164 || "").replace(/\D/g, "");
-              const isSelected = sel.has(l.key);
-              const leadCnpj = (l.cnpj ?? l.fiscal?.cnpj ?? "").replace(/\D/g, "");
-              const alreadyInCrm = leadCnpj.length === 14 && crmCnpjs.has(leadCnpj);
-              const multiSource = (l.sources ?? []).length > 1;
-              const needsEnrichment = (l.completeness?.overallScore ?? 100) < 60;
+            <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+              {displayedLeads.map((l) => {
+                const mainPhone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
+                const phoneDigits = (mainPhone?.e164 || "").replace(/\D/g, "");
+                const isSelected = sel.has(l.key);
+                const leadCnpj = (l.cnpj ?? l.fiscal?.cnpj ?? "").replace(/\D/g, "");
+                const alreadyInCrm = leadCnpj.length === 14 && crmCnpjs.has(leadCnpj);
+                const multiSource = (l.sources ?? []).length > 1;
+                const needsEnrichment = (l.completeness?.overallScore ?? 100) < 60;
 
-              return (
-                <div
-                  key={l.key}
-                  className={`rounded-2xl border bg-card p-4 shadow-sm transition hover:shadow-md flex flex-col justify-between ${
-                    isSelected ? "ring-2 ring-primary border-primary" : ""
-                  }`}
-                >
-                  <div>
-                    <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        className="mt-1 h-4 w-4 rounded border-gray-300 text-primary"
-                        checked={isSelected}
-                        onChange={() =>
-                          setSel((s) => {
-                            const n = new Set(s);
-                            n.has(l.key) ? n.delete(l.key) : n.add(l.key);
-                            return n;
-                          })
-                        }
-                      />
-                      {compareMode && (
+                return (
+                  <div
+                    key={l.key}
+                    className={`rounded-2xl border bg-card p-4 shadow-sm transition hover:shadow-md flex flex-col justify-between ${
+                      isSelected ? "ring-2 ring-primary border-primary" : ""
+                    }`}
+                  >
+                    <div>
+                      <label className="flex items-start gap-2.5 cursor-pointer">
                         <input
                           type="checkbox"
-                          className="mt-1 h-4 w-4 rounded border-gray-300 text-amber-500"
-                          checked={compareKeys.has(l.key)}
+                          className="mt-1 h-4 w-4 rounded border-gray-300 text-primary"
+                          checked={isSelected}
                           onChange={() =>
-                            setCompareKeys((s) => {
+                            setSel((s) => {
                               const n = new Set(s);
-                              if (n.has(l.key)) n.delete(l.key);
-                              else if (n.size < 3) n.add(l.key);
-                              else toast.info("Máximo de 3 empresas para comparação.");
+                              n.has(l.key) ? n.delete(l.key) : n.add(l.key);
                               return n;
                             })
                           }
-                          title="Selecionar para comparação"
                         />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <h3 className="truncate font-bold text-sm text-foreground">
-                              {l.displayName || l.name}
-                            </h3>
-                            {l.brandName && l.unitName && (
-                              <p className="text-[11px] text-muted-foreground truncate font-medium mt-0.5">
-                                Marca:{" "}
-                                <span className="text-foreground font-semibold">{l.brandName}</span>{" "}
-                                · {l.unitName}
+                        {compareMode && (
+                          <input
+                            type="checkbox"
+                            className="mt-1 h-4 w-4 rounded border-gray-300 text-amber-500"
+                            checked={compareKeys.has(l.key)}
+                            onChange={() =>
+                              setCompareKeys((s) => {
+                                const n = new Set(s);
+                                if (n.has(l.key)) n.delete(l.key);
+                                else if (n.size < 3) n.add(l.key);
+                                else toast.info("Máximo de 3 empresas para comparação.");
+                                return n;
+                              })
+                            }
+                            title="Selecionar para comparação"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <h3 className="truncate font-bold text-sm text-foreground">
+                                {l.displayName || l.name}
+                              </h3>
+                              {l.brandName && l.unitName && (
+                                <p className="text-[11px] text-muted-foreground truncate font-medium mt-0.5">
+                                  Marca:{" "}
+                                  <span className="text-foreground font-semibold">
+                                    {l.brandName}
+                                  </span>{" "}
+                                  · {l.unitName}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {l.updateStatus === "nova" && (
+                                <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
+                                  <Sparkles className="h-2.5 w-2.5" /> Nova
+                                </span>
+                              )}
+                              {l.updateStatus === "atualizada" && (
+                                <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-300 dark:border-blue-800 flex items-center gap-1">
+                                  <Check className="h-2.5 w-2.5" /> Atualizada
+                                </span>
+                              )}
+                              {l.updateStatus === "conflito" && (
+                                <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-300 dark:border-red-800 flex items-center gap-1">
+                                  <AlertTriangle className="h-2.5 w-2.5" /> Divergência
+                                </span>
+                              )}
+                              {l.updateStatus === "desatualizada" && (
+                                <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1">
+                                  <Clock className="h-2.5 w-2.5" /> Desatualizada
+                                </span>
+                              )}
+                              {multiSource && (
+                                <span
+                                  className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 flex items-center gap-1"
+                                  title={`Encontrada novamente por outra fonte: ${(l.sources ?? []).join(", ")}`}
+                                >
+                                  <Layers className="h-2.5 w-2.5" /> 2+ fontes
+                                </span>
+                              )}
+                              {alreadyInCrm && (
+                                <span
+                                  className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center gap-1"
+                                  title="CNPJ já cadastrado no funil do CRM"
+                                >
+                                  <UserCheck className="h-2.5 w-2.5" /> Já no CRM
+                                </span>
+                              )}
+                              {needsEnrichment && (
+                                <span
+                                  className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-300 dark:border-orange-800 flex items-center gap-1"
+                                  title="Ficha incompleta: selecione e use o enriquecimento"
+                                >
+                                  <AlertCircle className="h-2.5 w-2.5" /> Enriquecer
+                                </span>
+                              )}
+                              {l.completeness && (
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold border flex items-center gap-1 ${
+                                    l.completeness.overallScore >= 80
+                                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800"
+                                      : l.completeness.overallScore >= 50
+                                        ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-300 dark:border-blue-800"
+                                        : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-300 dark:border-amber-800"
+                                  }`}
+                                  title={`Completude da ficha: ${l.completeness.overallScore}% (${l.completeness.status})`}
+                                >
+                                  <ShieldCheck className="h-3 w-3" />
+                                  Ficha {l.completeness.overallScore}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <p className="truncate text-xs text-muted-foreground mt-1">
+                            {l.category ?? l.categories[0] ?? "Comércio/Serviço"}
+                            {l.neighborhood ? ` · Bairro ${l.neighborhood}` : ""}
+                            {l.city ? ` · ${l.city}` : ""}
+                            {l.address && !l.neighborhood ? ` · ${l.address}` : ""}
+                          </p>
+                        </div>
+                      </label>
+
+                      {/* Pontuações Separadas: Relevância de Nicho e Potencial Comercial Alliar */}
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pt-2 border-t">
+                        <span
+                          className="rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/25 px-2 py-0.5 text-[11px] font-bold flex items-center gap-1"
+                          title="Aderência real ao segmento pesquisado (sem penalizar pequenas empresas)"
+                        >
+                          <Target className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                          Relevância: {l.relevanceScore ?? 80}%
+                        </span>
+                        <span
+                          className="rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25 px-2 py-0.5 text-[11px] font-bold flex items-center gap-1"
+                          title="Oportunidade para serviços da Alliar (Sites, Tráfego, Google Maps, WhatsApp)"
+                        >
+                          <TrendingUp className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                          Potencial Alliar: {l.commercialScore ?? 75}%
+                        </span>
+                      </div>
+
+                      {/* Transparência e Motivos Objetivos de Cada Score */}
+                      <div className="mt-2.5 space-y-1.5 text-xs">
+                        {/* Motivos da Relevância */}
+                        {l.relevanceReasons && l.relevanceReasons.length > 0 && (
+                          <div className="rounded-lg bg-blue-50/50 dark:bg-blue-950/20 p-2 border border-blue-100 dark:border-blue-900/30">
+                            <div className="font-semibold text-blue-900 dark:text-blue-300 flex items-center gap-1 text-[11px]">
+                              <Target className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                              <span>Por que é relevante:</span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-blue-800 dark:text-blue-200 leading-tight">
+                              {l.relevanceReasons[0]}
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Oportunidades Concretas Alliar */}
+                        {l.serviceOpportunities && l.serviceOpportunities.length > 0 && (
+                          <div className="rounded-lg bg-amber-50/50 dark:bg-amber-950/20 p-2 border border-amber-100 dark:border-amber-900/30">
+                            <div className="font-semibold text-amber-900 dark:text-amber-300 flex items-center gap-1 text-[11px]">
+                              <TrendingUp className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                              <span>Oportunidades Alliar detectadas:</span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {l.serviceOpportunities.slice(0, 2).map((opp, idx) => (
+                                <span
+                                  key={idx}
+                                  className="rounded bg-amber-100/80 dark:bg-amber-900/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
+                                >
+                                  ✓ {opp}
+                                </span>
+                              ))}
+                            </div>
+                            {l.commercialReasons && l.commercialReasons.length > 0 && (
+                              <p className="mt-1 text-[10.5px] text-amber-800/80 dark:text-amber-300/80 leading-tight">
+                                {l.commercialReasons[0]}
                               </p>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {l.updateStatus === "nova" && (
-                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex items-center gap-1">
-                                <Sparkles className="h-2.5 w-2.5" /> Nova
-                              </span>
-                            )}
-                            {l.updateStatus === "atualizada" && (
-                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-300 dark:border-blue-800 flex items-center gap-1">
-                                <Check className="h-2.5 w-2.5" /> Atualizada
-                              </span>
-                            )}
-                            {l.updateStatus === "conflito" && (
-                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-300 dark:border-red-800 flex items-center gap-1">
-                                <AlertTriangle className="h-2.5 w-2.5" /> Divergência
-                              </span>
-                            )}
-                            {l.updateStatus === "desatualizada" && (
-                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1">
-                                <Clock className="h-2.5 w-2.5" /> Desatualizada
-                              </span>
-                            )}
-                            {multiSource && (
-                              <span
-                                className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 flex items-center gap-1"
-                                title={`Encontrada novamente por outra fonte: ${(l.sources ?? []).join(", ")}`}
-                              >
-                                <Layers className="h-2.5 w-2.5" /> 2+ fontes
-                              </span>
-                            )}
-                            {alreadyInCrm && (
-                              <span
-                                className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center gap-1"
-                                title="CNPJ já cadastrado no funil do CRM"
-                              >
-                                <UserCheck className="h-2.5 w-2.5" /> Já no CRM
-                              </span>
-                            )}
-                            {needsEnrichment && (
-                              <span
-                                className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-300 dark:border-orange-800 flex items-center gap-1"
-                                title="Ficha incompleta: selecione e use o enriquecimento"
-                              >
-                                <AlertCircle className="h-2.5 w-2.5" /> Enriquecer
-                              </span>
-                            )}
-                            {l.completeness && (
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold border flex items-center gap-1 ${
-                                  l.completeness.overallScore >= 80
-                                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800"
-                                    : l.completeness.overallScore >= 50
-                                      ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-300 dark:border-blue-800"
-                                      : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-300 dark:border-amber-800"
-                                }`}
-                                title={`Completude da ficha: ${l.completeness.overallScore}% (${l.completeness.status})`}
-                              >
-                                <ShieldCheck className="h-3 w-3" />
-                                Ficha {l.completeness.overallScore}%
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <p className="truncate text-xs text-muted-foreground mt-1">
-                          {l.category ?? l.categories[0] ?? "Comércio/Serviço"}
-                          {l.neighborhood ? ` · Bairro ${l.neighborhood}` : ""}
-                          {l.city ? ` · ${l.city}` : ""}
-                          {l.address && !l.neighborhood ? ` · ${l.address}` : ""}
-                        </p>
+                        )}
                       </div>
-                    </label>
 
-                    {/* Pontuações Separadas: Relevância de Nicho e Potencial Comercial Alliar */}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pt-2 border-t">
-                      <span
-                        className="rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/25 px-2 py-0.5 text-[11px] font-bold flex items-center gap-1"
-                        title="Aderência real ao segmento pesquisado (sem penalizar pequenas empresas)"
-                      >
-                        <Target className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-                        Relevância: {l.relevanceScore ?? 80}%
-                      </span>
-                      <span
-                        className="rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25 px-2 py-0.5 text-[11px] font-bold flex items-center gap-1"
-                        title="Oportunidade para serviços da Alliar (Sites, Tráfego, Google Maps, WhatsApp)"
-                      >
-                        <TrendingUp className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                        Potencial Alliar: {l.commercialScore ?? 75}%
-                      </span>
-                    </div>
-
-                    {/* Transparência e Motivos Objetivos de Cada Score */}
-                    <div className="mt-2.5 space-y-1.5 text-xs">
-                      {/* Motivos da Relevância */}
-                      {l.relevanceReasons && l.relevanceReasons.length > 0 && (
-                        <div className="rounded-lg bg-blue-50/50 dark:bg-blue-950/20 p-2 border border-blue-100 dark:border-blue-900/30">
-                          <div className="font-semibold text-blue-900 dark:text-blue-300 flex items-center gap-1 text-[11px]">
-                            <Target className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-                            <span>Por que é relevante:</span>
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-blue-800 dark:text-blue-200 leading-tight">
-                            {l.relevanceReasons[0]}
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Oportunidades Concretas Alliar */}
-                      {l.serviceOpportunities && l.serviceOpportunities.length > 0 && (
-                        <div className="rounded-lg bg-amber-50/50 dark:bg-amber-950/20 p-2 border border-amber-100 dark:border-amber-900/30">
-                          <div className="font-semibold text-amber-900 dark:text-amber-300 flex items-center gap-1 text-[11px]">
-                            <TrendingUp className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                            <span>Oportunidades Alliar detectadas:</span>
-                          </div>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {l.serviceOpportunities.slice(0, 2).map((opp, idx) => (
-                              <span
-                                key={idx}
-                                className="rounded bg-amber-100/80 dark:bg-amber-900/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
-                              >
-                                ✓ {opp}
-                              </span>
-                            ))}
-                          </div>
-                          {l.commercialReasons && l.commercialReasons.length > 0 && (
-                            <p className="mt-1 text-[10.5px] text-amber-800/80 dark:text-amber-300/80 leading-tight">
-                              {l.commercialReasons[0]}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Informações de contato e canais segregados */}
-                    <div className="mt-3 space-y-1.5 text-xs border-t pt-2.5">
-                      {/* WhatsApp Direto */}
-                      {(l.contactChannels?.whatsapp || (mainPhone && phoneDigits.length >= 10)) && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 text-foreground font-medium truncate">
-                            <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            WhatsApp:{" "}
-                            {l.contactChannels?.whatsapp || mainPhone?.national || mainPhone?.e164}
-                          </span>
-                          <a
-                            href={`https://wa.me/${(l.contactChannels?.whatsapp || phoneDigits).replace(/\D/g, "").replace(/^(?!55)/, "55")}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full hover:bg-emerald-200 transition shrink-0"
-                          >
-                            Chat
-                          </a>
-                        </div>
-                      )}
-
-                      {/* Celular / Fixo */}
-                      {l.contactChannels?.landline && (
-                        <div className="flex items-center gap-1.5 text-foreground font-medium truncate">
-                          <Phone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <span>Fixo: {l.contactChannels.landline}</span>
-                        </div>
-                      )}
-                      {!l.contactChannels && mainPhone && !mainPhone.whatsappLikely && (
-                        <div className="flex items-center gap-1.5 text-foreground font-medium truncate">
-                          <Phone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <span>Fixo: {mainPhone.national || mainPhone.e164}</span>
-                        </div>
-                      )}
-
-                      {/* Tags comerciais */}
-                      <div className="flex flex-wrap items-center gap-1 pt-1">
-                        {getAnnotation(app.tenantId || "default", l.key)?.tags?.map((t) => (
-                          <span
-                            key={t}
-                            className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary font-medium flex items-center gap-0.5"
-                          >
-                            {t}
-                            <button
-                              type="button"
-                              onClick={() => removeTag(app.tenantId || "default", l.key, t)}
-                              className="hover:text-destructive"
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                        <select
-                          className="rounded border bg-background px-1 py-0.5 text-[10px]"
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value)
-                              addTag(app.tenantId || "default", l.key, e.target.value);
-                          }}
-                        >
-                          <option value="">+ tag</option>
-                          {SUGGESTED_TAGS.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      {l.contactChannels?.commercialEmail && (
-                        <div className="flex items-center gap-1.5 truncate">
-                          <Mail className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                          <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                            Comercial:
-                          </span>
-                          <a
-                            href={`mailto:${l.contactChannels.commercialEmail}`}
-                            className="truncate hover:underline text-foreground"
-                          >
-                            {l.contactChannels.commercialEmail}
-                          </a>
-                        </div>
-                      )}
-                      {l.contactChannels?.supportEmail &&
-                        l.contactChannels.supportEmail !== l.contactChannels.commercialEmail && (
-                          <div className="flex items-center gap-1.5 truncate">
-                            <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                            <span className="text-[11px] font-medium text-muted-foreground">
-                              Atendimento:
+                      {/* Informações de contato e canais segregados */}
+                      <div className="mt-3 space-y-1.5 text-xs border-t pt-2.5">
+                        {/* WhatsApp Direto */}
+                        {(l.contactChannels?.whatsapp ||
+                          (mainPhone && phoneDigits.length >= 10)) && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-foreground font-medium truncate">
+                              <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              WhatsApp:{" "}
+                              {l.contactChannels?.whatsapp ||
+                                mainPhone?.national ||
+                                mainPhone?.e164}
                             </span>
                             <a
-                              href={`mailto:${l.contactChannels.supportEmail}`}
-                              className="truncate hover:underline text-muted-foreground"
+                              href={`https://wa.me/${(l.contactChannels?.whatsapp || phoneDigits).replace(/\D/g, "").replace(/^(?!55)/, "55")}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full hover:bg-emerald-200 transition shrink-0"
                             >
-                              {l.contactChannels.supportEmail}
+                              Chat
                             </a>
                           </div>
                         )}
-                      {!l.contactChannels && l.emails[0] && (
-                        <div className="flex items-center gap-1.5 truncate">
-                          <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <a
-                            href={`mailto:${l.emails[0].value}`}
-                            className="truncate hover:underline text-muted-foreground"
-                          >
-                            {l.emails[0].value}
-                          </a>
-                        </div>
-                      )}
 
-                      {/* Site ou Aviso de Empresa Sem Site */}
-                      {l.website ? (
-                        <div className="flex items-center gap-1.5 truncate">
-                          <Globe className="h-3.5 w-3.5 text-blue-500 shrink-0" />
-                          <a
-                            href={l.website}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="truncate text-blue-600 underline"
-                          >
-                            {l.website.replace(/^https?:\/\//, "")}
-                          </a>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
-                          <Globe className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
-                          <span className="italic">Sem site (enriquecido via fontes públicas)</span>
-                        </div>
-                      )}
+                        {/* Celular / Fixo */}
+                        {l.contactChannels?.landline && (
+                          <div className="flex items-center gap-1.5 text-foreground font-medium truncate">
+                            <Phone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                            <span>Fixo: {l.contactChannels.landline}</span>
+                          </div>
+                        )}
+                        {!l.contactChannels && mainPhone && !mainPhone.whatsappLikely && (
+                          <div className="flex items-center gap-1.5 text-foreground font-medium truncate">
+                            <Phone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                            <span>Fixo: {mainPhone.national || mainPhone.e164}</span>
+                          </div>
+                        )}
 
-                      {/* CNPJ e Situação */}
-                      {l.cnpj && (
-                        <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
-                          <Building2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <span className="truncate">CNPJ {l.cnpj}</span>
-                          {l.fiscal?.situacao && (
+                        {/* Tags comerciais */}
+                        <div className="flex flex-wrap items-center gap-1 pt-1">
+                          {getAnnotation(app.tenantId || "default", l.key)?.tags?.map((t) => (
                             <span
-                              className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-                                /ativa/i.test(l.fiscal.situacao)
-                                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                  : "bg-red-100 text-red-800"
-                              }`}
+                              key={t}
+                              className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary font-medium flex items-center gap-0.5"
                             >
-                              {l.fiscal.situacao}
+                              {t}
+                              <button
+                                type="button"
+                                onClick={() => removeTag(app.tenantId || "default", l.key, t)}
+                                className="hover:text-destructive"
+                              >
+                                ×
+                              </button>
                             </span>
-                          )}
+                          ))}
+                          <select
+                            className="rounded border bg-background px-1 py-0.5 text-[10px]"
+                            value=""
+                            onChange={(e) => {
+                              if (e.target.value)
+                                addTag(app.tenantId || "default", l.key, e.target.value);
+                            }}
+                          >
+                            <option value="">+ tag</option>
+                            {SUGGESTED_TAGS.map((t) => (
+                              <option key={t} value={t}>
+                                {t}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                      )}
-                    </div>
-                  </div>
+                        {l.contactChannels?.commercialEmail && (
+                          <div className="flex items-center gap-1.5 truncate">
+                            <Mail className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                            <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                              Comercial:
+                            </span>
+                            <a
+                              href={`mailto:${l.contactChannels.commercialEmail}`}
+                              className="truncate hover:underline text-foreground"
+                            >
+                              {l.contactChannels.commercialEmail}
+                            </a>
+                          </div>
+                        )}
+                        {l.contactChannels?.supportEmail &&
+                          l.contactChannels.supportEmail !== l.contactChannels.commercialEmail && (
+                            <div className="flex items-center gap-1.5 truncate">
+                              <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                Atendimento:
+                              </span>
+                              <a
+                                href={`mailto:${l.contactChannels.supportEmail}`}
+                                className="truncate hover:underline text-muted-foreground"
+                              >
+                                {l.contactChannels.supportEmail}
+                              </a>
+                            </div>
+                          )}
+                        {!l.contactChannels && l.emails[0] && (
+                          <div className="flex items-center gap-1.5 truncate">
+                            <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                            <a
+                              href={`mailto:${l.emails[0].value}`}
+                              className="truncate hover:underline text-muted-foreground"
+                            >
+                              {l.emails[0].value}
+                            </a>
+                          </div>
+                        )}
 
-                  {/* Badges de Identidade Empresarial e Qualificação Real */}
-                  <div className="mt-2.5 flex flex-wrap gap-1.5 pt-2 border-t">
-                    {l.isNetwork ? (
-                      <span className="rounded-md bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        Rede ({l.networkUnitsCount || 1} un. na busca)
-                      </span>
-                    ) : l.companyType === "independente" ? (
-                      <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        Independente
-                      </span>
-                    ) : null}
-
-                    {l.companyType === "matriz" && (
-                      <span className="rounded-md bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                        Matriz {l.cnpjBranch ? `(${l.cnpjBranch})` : ""}
-                      </span>
-                    )}
-
-                    {l.companyType === "filial" && (
-                      <span className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                        Filial {l.cnpjBranch ? `(${l.cnpjBranch})` : ""}
-                      </span>
-                    )}
-
-                    {l.sizeCategory && (
-                      <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                        {l.sizeCategory === "grande" ? "Grande Empresa" : "PME"}
-                      </span>
-                    )}
-
-                    {l.fiscal?.porte && (
-                      <span className="rounded-md bg-blue-50 dark:bg-blue-950/30 px-1.5 py-0.5 text-[10.5px] font-bold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                        {l.fiscal.porte}
-                      </span>
-                    )}
-
-                    {l.fiscal?.capitalSocial != null && l.fiscal.capitalSocial > 0 && (
-                      <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        Cap.{" "}
-                        {new Intl.NumberFormat("pt-BR", {
-                          style: "currency",
-                          currency: "BRL",
-                        }).format(l.fiscal.capitalSocial)}
-                      </span>
-                    )}
-
-                    {l.fiscal?.socios?.[0] && (
-                      <span className="rounded-md bg-purple-50 dark:bg-purple-950/30 px-1.5 py-0.5 text-[10.5px] font-medium text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 flex items-center gap-1">
-                        <UserCheck className="h-3 w-3" />
-                        {l.fiscal.socios[0].nome.split(" ")[0]}
-                      </span>
-                    )}
-
-                    {l.siteDiagnosis?.hasAnalytics && (
-                      <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/30 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                        Meta/GTM
-                      </span>
-                    )}
-
-                    {l.siteDiagnosis?.hasWhatsappLink && (
-                      <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        Widget WhatsApp
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Botões de Atualização Inteligente */}
-                  <div className="flex items-center gap-2 mb-4">
-                    <button
-                      type="button"
-                      disabled={updatingSearch}
-                      onClick={() => handleUpdateSearch("data_only")}
-                      className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? "bg-gray-400 cursor-not-allowed" : "bg-emerald-600 hover:bg-emerald-700 text-white"} `}
-                    >
-                      Atualizar Dados
-                    </button>
-                    <button
-                      type="button"
-                      disabled={updatingSearch}
-                      onClick={() => handleUpdateSearch("full_discovery")}
-                      className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? "bg-gray-400 cursor-not-allowed" : "bg-primary-600 hover:bg-primary-700 text-white"} `}
-                    >
-                      Atualizar Pesquisa
-                    </button>
-                  </div>
-
-                  <div className="mt-2.5 pt-2 border-t flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedLeadKey(expandedLeadKey === l.key ? null : l.key)}
-                      className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      {expandedLeadKey === l.key ? (
-                        <>
-                          <ChevronUp className="h-3.5 w-3.5" />
-                          Ocultar ficha completa
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown className="h-3.5 w-3.5" />
-                          Ver ficha completa e proveniência
-                        </>
-                      )}
-                    </button>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={!!refreshingLeadKey}
-                        onClick={() => handleRefreshSingle(l)}
-                        className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${refreshingLeadKey === l.key ? "bg-gray-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700 text-white"}`}
-                      >
-                        {refreshingLeadKey === l.key ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
+                        {/* Site ou Aviso de Empresa Sem Site */}
+                        {l.website ? (
+                          <div className="flex items-center gap-1.5 truncate">
+                            <Globe className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                            <a
+                              href={l.website}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="truncate text-blue-600 underline"
+                            >
+                              {l.website.replace(/^https?:\/\//, "")}
+                            </a>
+                          </div>
                         ) : (
-                          <RefreshCw className="h-3 w-3" />
+                          <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
+                            <Globe className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
+                            <span className="italic">
+                              Sem site (enriquecido via fontes públicas)
+                            </span>
+                          </div>
                         )}
-                        Atualizar dados e Reenriquecer
-                      </button>
-                    </div>
-                  </div>
 
-                  {/* Painel Expansível de Detalhes, Completude e Procedência */}
-                  {expandedLeadKey === l.key && (
-                    <div className="mt-3 p-3 rounded-xl bg-muted/40 border space-y-2.5 text-xs text-foreground">
-                      {/* Carimbos de Atualização */}
-                      <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-muted-foreground border-b pb-2">
-                        {l.lastDiscoveredAt && (
-                          <span>
-                            Descoberta:{" "}
-                            <strong className="text-foreground">
-                              {new Date(l.lastDiscoveredAt).toLocaleTimeString("pt-BR")}
-                            </strong>
-                          </span>
-                        )}
-                        {l.lastVerifiedAt && (
-                          <span>
-                            Última verificação:{" "}
-                            <strong className="text-foreground">
-                              {new Date(l.lastVerifiedAt).toLocaleTimeString("pt-BR")}
-                            </strong>
-                          </span>
-                        )}
-                        {l.lastEnrichedAt && (
-                          <span>
-                            Enriquecimento:{" "}
-                            <strong className="text-foreground">
-                              {new Date(l.lastEnrichedAt).toLocaleTimeString("pt-BR")}
-                            </strong>
-                          </span>
+                        {/* CNPJ e Situação */}
+                        {l.cnpj && (
+                          <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
+                            <Building2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                            <span className="truncate">CNPJ {l.cnpj}</span>
+                            {l.fiscal?.situacao && (
+                              <span
+                                className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                                  /ativa/i.test(l.fiscal.situacao)
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    : "bg-red-100 text-red-800"
+                                }`}
+                              >
+                                {l.fiscal.situacao}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
+                    </div>
 
-                      {/* Alerta de Divergências / Conflitos */}
-                      {l.conflicts && Object.values(l.conflicts).length > 0 && (
-                        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200 space-y-1.5">
-                          <div className="font-bold flex items-center gap-1.5 text-amber-900 dark:text-amber-300">
-                            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                            <span>Divergência detectada com dados existentes:</span>
-                          </div>
-                          <div className="space-y-1 text-[11px]">
-                            {Object.values(l.conflicts).map((c, i) => (
-                              <div
-                                key={i}
-                                className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]"
-                              >
-                                <div className="font-semibold text-foreground">
-                                  Campo: {c.field}
-                                </div>
-                                <div className="text-muted-foreground">
-                                  Valor mantido:{" "}
-                                  <strong className="text-foreground">
-                                    {String(c.currentValue)}
-                                  </strong>
-                                </div>
-                                <div className="text-muted-foreground">
-                                  Valor novo descartado ({c.incomingSource}):{" "}
-                                  <s>{String(c.incomingValue)}</s>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
+                    {/* Badges de Identidade Empresarial e Qualificação Real */}
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 pt-2 border-t">
+                      {l.isNetwork ? (
+                        <span className="rounded-md bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                          Rede ({l.networkUnitsCount || 1} un. na busca)
+                        </span>
+                      ) : l.companyType === "independente" ? (
+                        <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          Independente
+                        </span>
+                      ) : null}
+
+                      {l.companyType === "matriz" && (
+                        <span className="rounded-md bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                          Matriz {l.cnpjBranch ? `(${l.cnpjBranch})` : ""}
+                        </span>
                       )}
 
-                      {/* 1. Completude em 4 seções */}
-                      {l.completeness && (
-                        <div className="space-y-1.5 border-b pb-2.5">
-                          <div className="font-bold flex items-center justify-between text-xs">
-                            <span className="flex items-center gap-1">
-                              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                              Relatório de Completude:
-                            </span>
-                            <span className="font-extrabold text-primary">
-                              {l.completeness.overallScore}%
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
-                            <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">
-                                Identificação:
-                              </span>
-                              <span className="font-bold capitalize">
-                                {(l.completeness.sections ?? l.completeness).identification.status}{" "}
-                                ({(l.completeness.sections ?? l.completeness).identification.score}
-                                %)
-                              </span>
-                            </div>
-                            <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">
-                                Cadastro Fiscal:
-                              </span>
-                              <span className="font-bold capitalize">
-                                {(l.completeness.sections ?? l.completeness).fiscal.status} (
-                                {(l.completeness.sections ?? l.completeness).fiscal.score}%)
-                              </span>
-                            </div>
-                            <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">
-                                Contatos:
-                              </span>
-                              <span className="font-bold capitalize">
-                                {(l.completeness.sections ?? l.completeness).contact.status} (
-                                {(l.completeness.sections ?? l.completeness).contact.score}%)
-                              </span>
-                            </div>
-                            <div className="p-1 rounded bg-background border">
-                              <span className="text-muted-foreground block font-medium">
-                                Presença Digital:
-                              </span>
-                              <span className="font-bold capitalize">
-                                {(l.completeness.sections ?? l.completeness).digital.status} (
-                                {(l.completeness.sections ?? l.completeness).digital.score}%)
-                              </span>
-                            </div>
-                          </div>
-                          {l.completeness.missingFields.length > 0 && (
-                            <div className="text-[10px] text-amber-700 dark:text-amber-300 pt-0.5 leading-tight">
-                              <strong>Campos não obtidos em fontes públicas:</strong>{" "}
-                              {l.completeness.missingFields.join(", ")}
-                            </div>
-                          )}
-                        </div>
+                      {l.companyType === "filial" && (
+                        <span className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[10.5px] font-bold text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          Filial {l.cnpjBranch ? `(${l.cnpjBranch})` : ""}
+                        </span>
                       )}
 
-                      {/* 2. Dados Fiscais da Receita Federal */}
-                      {l.fiscal && (
-                        <div className="space-y-1 border-b pb-2 text-[11px]">
-                          <div className="font-semibold text-foreground flex items-center gap-1">
-                            <Building2 className="h-3.5 w-3.5 text-primary" />
-                            <span>Receita Federal / BrasilAPI:</span>
-                          </div>
-                          {l.fiscal.razaoSocial && (
-                            <div>
-                              <span className="text-muted-foreground">Razão Social:</span>{" "}
-                              {l.fiscal.razaoSocial}
-                            </div>
-                          )}
-                          {l.fiscal.abertura && (
-                            <div>
-                              <span className="text-muted-foreground">Fundação:</span>{" "}
-                              {l.fiscal.abertura}{" "}
-                              {l.fiscal.idadeAnos != null
-                                ? `(${l.fiscal.idadeAnos} anos de mercado)`
-                                : ""}
-                            </div>
-                          )}
-                          {l.fiscal.cnaePrincipal && (
-                            <div>
-                              <span className="text-muted-foreground">CNAE:</span>{" "}
-                              {l.fiscal.cnaePrincipal.code} - {l.fiscal.cnaePrincipal.description}
-                            </div>
-                          )}
-                          {l.fiscal.enderecoCadastral && (
-                            <div>
-                              <span className="text-muted-foreground">Endereço Cadastral:</span>{" "}
-                              {l.fiscal.enderecoCadastral.logradouro},{" "}
-                              {l.fiscal.enderecoCadastral.bairro} -{" "}
-                              {l.fiscal.enderecoCadastral.municipio}/{l.fiscal.enderecoCadastral.uf}
-                            </div>
-                          )}
-                          {l.fiscal.socios && l.fiscal.socios.length > 0 && (
-                            <div>
-                              <span className="text-muted-foreground">Sócios (QSA):</span>{" "}
-                              {l.fiscal.socios
-                                .map((s) => `${s.nome} (${s.qualificacao || "Sócio"})`)
-                                .join("; ")}
-                            </div>
-                          )}
-                        </div>
+                      {l.sizeCategory && (
+                        <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          {l.sizeCategory === "grande" ? "Grande Empresa" : "PME"}
+                        </span>
                       )}
 
-                      {/* 3. Diagnóstico do Website e Tecnologias */}
-                      {l.siteDiagnosis && (
-                        <div className="space-y-1 text-[11px] border-b pb-2">
-                          <div className="font-semibold text-foreground flex items-center gap-1">
-                            <Activity className="h-3.5 w-3.5 text-blue-600" />
-                            <span>Diagnóstico do Site:</span>
-                          </div>
-                          {l.siteDiagnosis.technologies &&
-                            l.siteDiagnosis.technologies.length > 0 && (
-                              <div className="flex flex-wrap gap-1 pt-0.5">
-                                {l.siteDiagnosis.technologies.map((t) => (
-                                  <span
-                                    key={t}
-                                    className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:text-indigo-200"
-                                  >
-                                    {t}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          {l.siteDiagnosis.hasContactForm && (
-                            <div className="text-emerald-700 dark:text-emerald-300">
-                              ✓ Formulário de contato identificado no site
-                            </div>
-                          )}
-                          {l.siteDiagnosis.servicesAndSpecialties &&
-                            l.siteDiagnosis.servicesAndSpecialties.length > 0 && (
-                              <div>
-                                <span className="text-muted-foreground">
-                                  Serviços/Especialidades:
-                                </span>{" "}
-                                {l.siteDiagnosis.servicesAndSpecialties.slice(0, 5).join(", ")}
-                              </div>
-                            )}
-                        </div>
+                      {l.fiscal?.porte && (
+                        <span className="rounded-md bg-blue-50 dark:bg-blue-950/30 px-1.5 py-0.5 text-[10.5px] font-bold text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                          {l.fiscal.porte}
+                        </span>
                       )}
 
-                      {/* 4. Qualidade e Procedência dos Campos */}
-                      {l.qualityStatus && (
-                        <div className="space-y-1 text-[10px] text-muted-foreground">
-                          <div className="font-semibold text-foreground">
-                            Procedência & Qualidade dos Dados:
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {Object.entries(l.qualityStatus).map(([field, meta]) => (
-                              <span
-                                key={field}
-                                className="rounded px-1.5 py-0.5 bg-background border"
-                              >
-                                <strong>{field}:</strong> {meta.status} ({meta.source})
-                              </span>
-                            ))}
-                          </div>
-                        </div>
+                      {l.fiscal?.capitalSocial != null && l.fiscal.capitalSocial > 0 && (
+                        <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          Cap.{" "}
+                          {new Intl.NumberFormat("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          }).format(l.fiscal.capitalSocial)}
+                        </span>
+                      )}
+
+                      {l.fiscal?.socios?.[0] && (
+                        <span className="rounded-md bg-purple-50 dark:bg-purple-950/30 px-1.5 py-0.5 text-[10.5px] font-medium text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 flex items-center gap-1">
+                          <UserCheck className="h-3 w-3" />
+                          {l.fiscal.socios[0].nome.split(" ")[0]}
+                        </span>
+                      )}
+
+                      {l.siteDiagnosis?.hasAnalytics && (
+                        <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/30 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                          Meta/GTM
+                        </span>
+                      )}
+
+                      {l.siteDiagnosis?.hasWhatsappLink && (
+                        <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          Widget WhatsApp
+                        </span>
                       )}
                     </div>
-                  )}
-                </div>
-              );
-            })}
+
+                    {/* Botões de Atualização Inteligente */}
+                    <div className="flex items-center gap-2 mb-4">
+                      <button
+                        type="button"
+                        disabled={updatingSearch}
+                        onClick={() => handleUpdateSearch("data_only")}
+                        className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? "bg-gray-400 cursor-not-allowed" : "bg-emerald-600 hover:bg-emerald-700 text-white"} `}
+                      >
+                        Atualizar Dados
+                      </button>
+                      <button
+                        type="button"
+                        disabled={updatingSearch}
+                        onClick={() => handleUpdateSearch("full_discovery")}
+                        className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${updatingSearch ? "bg-gray-400 cursor-not-allowed" : "bg-primary-600 hover:bg-primary-700 text-white"} `}
+                      >
+                        Atualizar Pesquisa
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5 pt-2 border-t flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedLeadKey(expandedLeadKey === l.key ? null : l.key)}
+                        className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        {expandedLeadKey === l.key ? (
+                          <>
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            Ocultar ficha completa
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="h-3.5 w-3.5" />
+                            Ver ficha completa e proveniência
+                          </>
+                        )}
+                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!!refreshingLeadKey}
+                          onClick={() => handleRefreshSingle(l)}
+                          className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${refreshingLeadKey === l.key ? "bg-gray-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700 text-white"}`}
+                        >
+                          {refreshingLeadKey === l.key ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3 w-3" />
+                          )}
+                          Atualizar dados e Reenriquecer
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Painel Expansível de Detalhes, Completude e Procedência */}
+                    {expandedLeadKey === l.key && (
+                      <div className="mt-3 p-3 rounded-xl bg-muted/40 border space-y-2.5 text-xs text-foreground">
+                        {/* Carimbos de Atualização */}
+                        <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-muted-foreground border-b pb-2">
+                          {l.lastDiscoveredAt && (
+                            <span>
+                              Descoberta:{" "}
+                              <strong className="text-foreground">
+                                {new Date(l.lastDiscoveredAt).toLocaleTimeString("pt-BR")}
+                              </strong>
+                            </span>
+                          )}
+                          {l.lastVerifiedAt && (
+                            <span>
+                              Última verificação:{" "}
+                              <strong className="text-foreground">
+                                {new Date(l.lastVerifiedAt).toLocaleTimeString("pt-BR")}
+                              </strong>
+                            </span>
+                          )}
+                          {l.lastEnrichedAt && (
+                            <span>
+                              Enriquecimento:{" "}
+                              <strong className="text-foreground">
+                                {new Date(l.lastEnrichedAt).toLocaleTimeString("pt-BR")}
+                              </strong>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Alerta de Divergências / Conflitos */}
+                        {l.conflicts && Object.values(l.conflicts).length > 0 && (
+                          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200 space-y-1.5">
+                            <div className="font-bold flex items-center gap-1.5 text-amber-900 dark:text-amber-300">
+                              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                              <span>Divergência detectada com dados existentes:</span>
+                            </div>
+                            <div className="space-y-1 text-[11px]">
+                              {Object.values(l.conflicts).map((c, i) => (
+                                <div
+                                  key={i}
+                                  className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]"
+                                >
+                                  <div className="font-semibold text-foreground">
+                                    Campo: {c.field}
+                                  </div>
+                                  <div className="text-muted-foreground">
+                                    Valor mantido:{" "}
+                                    <strong className="text-foreground">
+                                      {String(c.currentValue)}
+                                    </strong>
+                                  </div>
+                                  <div className="text-muted-foreground">
+                                    Valor novo descartado ({c.incomingSource}):{" "}
+                                    <s>{String(c.incomingValue)}</s>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 1. Completude em 4 seções */}
+                        {l.completeness && (
+                          <div className="space-y-1.5 border-b pb-2.5">
+                            <div className="font-bold flex items-center justify-between text-xs">
+                              <span className="flex items-center gap-1">
+                                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+                                Relatório de Completude:
+                              </span>
+                              <span className="font-extrabold text-primary">
+                                {l.completeness.overallScore}%
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+                              <div className="p-1 rounded bg-background border">
+                                <span className="text-muted-foreground block font-medium">
+                                  Identificação:
+                                </span>
+                                <span className="font-bold capitalize">
+                                  {
+                                    (l.completeness.sections ?? l.completeness).identification
+                                      .status
+                                  }{" "}
+                                  (
+                                  {(l.completeness.sections ?? l.completeness).identification.score}
+                                  %)
+                                </span>
+                              </div>
+                              <div className="p-1 rounded bg-background border">
+                                <span className="text-muted-foreground block font-medium">
+                                  Cadastro Fiscal:
+                                </span>
+                                <span className="font-bold capitalize">
+                                  {(l.completeness.sections ?? l.completeness).fiscal.status} (
+                                  {(l.completeness.sections ?? l.completeness).fiscal.score}%)
+                                </span>
+                              </div>
+                              <div className="p-1 rounded bg-background border">
+                                <span className="text-muted-foreground block font-medium">
+                                  Contatos:
+                                </span>
+                                <span className="font-bold capitalize">
+                                  {(l.completeness.sections ?? l.completeness).contact.status} (
+                                  {(l.completeness.sections ?? l.completeness).contact.score}%)
+                                </span>
+                              </div>
+                              <div className="p-1 rounded bg-background border">
+                                <span className="text-muted-foreground block font-medium">
+                                  Presença Digital:
+                                </span>
+                                <span className="font-bold capitalize">
+                                  {(l.completeness.sections ?? l.completeness).digital.status} (
+                                  {(l.completeness.sections ?? l.completeness).digital.score}%)
+                                </span>
+                              </div>
+                            </div>
+                            {l.completeness.missingFields.length > 0 && (
+                              <div className="text-[10px] text-amber-700 dark:text-amber-300 pt-0.5 leading-tight">
+                                <strong>Campos não obtidos em fontes públicas:</strong>{" "}
+                                {l.completeness.missingFields.join(", ")}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* 2. Dados Fiscais da Receita Federal */}
+                        {l.fiscal && (
+                          <div className="space-y-1 border-b pb-2 text-[11px]">
+                            <div className="font-semibold text-foreground flex items-center gap-1">
+                              <Building2 className="h-3.5 w-3.5 text-primary" />
+                              <span>Receita Federal / BrasilAPI:</span>
+                            </div>
+                            {l.fiscal.razaoSocial && (
+                              <div>
+                                <span className="text-muted-foreground">Razão Social:</span>{" "}
+                                {l.fiscal.razaoSocial}
+                              </div>
+                            )}
+                            {l.fiscal.abertura && (
+                              <div>
+                                <span className="text-muted-foreground">Fundação:</span>{" "}
+                                {l.fiscal.abertura}{" "}
+                                {l.fiscal.idadeAnos != null
+                                  ? `(${l.fiscal.idadeAnos} anos de mercado)`
+                                  : ""}
+                              </div>
+                            )}
+                            {l.fiscal.cnaePrincipal && (
+                              <div>
+                                <span className="text-muted-foreground">CNAE:</span>{" "}
+                                {l.fiscal.cnaePrincipal.code} - {l.fiscal.cnaePrincipal.description}
+                              </div>
+                            )}
+                            {l.fiscal.enderecoCadastral && (
+                              <div>
+                                <span className="text-muted-foreground">Endereço Cadastral:</span>{" "}
+                                {l.fiscal.enderecoCadastral.logradouro},{" "}
+                                {l.fiscal.enderecoCadastral.bairro} -{" "}
+                                {l.fiscal.enderecoCadastral.municipio}/
+                                {l.fiscal.enderecoCadastral.uf}
+                              </div>
+                            )}
+                            {l.fiscal.socios && l.fiscal.socios.length > 0 && (
+                              <div>
+                                <span className="text-muted-foreground">Sócios (QSA):</span>{" "}
+                                {l.fiscal.socios
+                                  .map((s) => `${s.nome} (${s.qualificacao || "Sócio"})`)
+                                  .join("; ")}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* 3. Diagnóstico do Website e Tecnologias */}
+                        {l.siteDiagnosis && (
+                          <div className="space-y-1 text-[11px] border-b pb-2">
+                            <div className="font-semibold text-foreground flex items-center gap-1">
+                              <Activity className="h-3.5 w-3.5 text-blue-600" />
+                              <span>Diagnóstico do Site:</span>
+                            </div>
+                            {l.siteDiagnosis.technologies &&
+                              l.siteDiagnosis.technologies.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {l.siteDiagnosis.technologies.map((t) => (
+                                    <span
+                                      key={t}
+                                      className="rounded bg-indigo-100 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:text-indigo-200"
+                                    >
+                                      {t}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            {l.siteDiagnosis.hasContactForm && (
+                              <div className="text-emerald-700 dark:text-emerald-300">
+                                ✓ Formulário de contato identificado no site
+                              </div>
+                            )}
+                            {l.siteDiagnosis.servicesAndSpecialties &&
+                              l.siteDiagnosis.servicesAndSpecialties.length > 0 && (
+                                <div>
+                                  <span className="text-muted-foreground">
+                                    Serviços/Especialidades:
+                                  </span>{" "}
+                                  {l.siteDiagnosis.servicesAndSpecialties.slice(0, 5).join(", ")}
+                                </div>
+                              )}
+                          </div>
+                        )}
+
+                        {/* 4. Qualidade e Procedência dos Campos */}
+                        {l.qualityStatus && (
+                          <div className="space-y-1 text-[10px] text-muted-foreground">
+                            <div className="font-semibold text-foreground">
+                              Procedência & Qualidade dos Dados:
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {Object.entries(l.qualityStatus).map(([field, meta]) => (
+                                <span
+                                  key={field}
+                                  className="rounded px-1.5 py-0.5 bg-background border"
+                                >
+                                  <strong>{field}:</strong> {meta.status} ({meta.source})
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

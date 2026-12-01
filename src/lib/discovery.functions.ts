@@ -31,12 +31,16 @@ import {
   smartMergeLeads,
   refreshSingleLeadData,
   mergeSingleLeadUpdate,
+  dedupeLeads,
+  identifyEnterpriseNetworks,
+  diversifyLeads,
 } from "./discovery";
 import { lookupCnpjBatch } from "./discovery/receita";
 import {
   searchAllOSM,
   searchNominatim,
   getAdministrativeBoundary,
+  listCityNeighborhoods,
   type AdminBoundary,
 } from "./discovery/osm";
 import { crawlSite } from "./discovery/crawler";
@@ -501,7 +505,7 @@ export const discoverArea = createServerFn({ method: "POST" })
             completedCellIds,
           );
           placesRecords.push(...extraPlaces);
-        } catch {}
+        } catch { /* ignore */ }
       } else {
         try {
           const extraOSM = await searchAllOSM(
@@ -514,7 +518,7 @@ export const discoverArea = createServerFn({ method: "POST" })
             completedCellIds,
           );
           osmRecords.push(...extraOSM);
-        } catch {}
+        } catch { /* ignore */ }
       }
     }
 
@@ -545,7 +549,7 @@ export const discoverArea = createServerFn({ method: "POST" })
               rec.emails = web.emails;
             }
             if (updated) webEnrichedCount++;
-          } catch {}
+          } catch { /* ignore */ }
         }),
       );
     }
@@ -1493,3 +1497,328 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
     }
     return { saved, error: null };
   });
+
+const neighborhoodsInput = z.object({
+  city: z.string().trim().min(1).max(120),
+  state: z.string().trim().max(60).optional(),
+  niches: z.array(z.string().trim().min(1).max(80)).min(1).max(5),
+  neighborhoods: z.array(z.string().trim().min(1).max(120)).min(1).max(30),
+  expand: z.boolean().default(true),
+  extraTerms: z.array(z.string().trim().min(1).max(120)).max(40).optional(),
+  allowPaid: z.boolean().default(false),
+  enrich: z.boolean().default(false),
+  googlePlacesKey: z.string().optional(),
+});
+
+export const listNeighborhoodsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        city: z.string().trim().min(1).max(120),
+        state: z.string().trim().max(60).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const items = await listCityNeighborhoods(data.city, data.state);
+      return { neighborhoods: items, error: null as string | null };
+    } catch (e) {
+      return {
+        neighborhoods: [] as Array<{ name: string; lat: number; lng: number }>,
+        error: e instanceof Error ? e.message : "Falha ao listar bairros",
+      };
+    }
+  });
+
+export const discoverByNeighborhoods = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => neighborhoodsInput.parse(input))
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<
+      DiscoverAreaResult & {
+        perNeighborhood: Array<{
+          neighborhood: string;
+          count: number;
+          raw: number;
+          error: string | null;
+        }>;
+      }
+    > => {
+      const niche = data.expand
+        ? expandNiches(data.niches)
+        : {
+            label: data.niches.join(", "),
+            synonyms: data.niches,
+            osm: [] as string[],
+            relatedCategories: [] as string[],
+            cnaes: [] as string[],
+          };
+      const keywords = Array.from(
+        new Set([...data.niches, ...niche.synonyms, ...(data.extraTerms ?? []).slice(0, 16)]),
+      );
+
+      // Resolve Google key once
+      let resolvedGoogleKey =
+        data.googlePlacesKey?.trim() ||
+        process.env.GOOGLE_PLACES_API_KEY ||
+        process.env.VITE_GOOGLE_PLACES_API_KEY ||
+        process.env.GOOGLE_MAPS_API_KEY ||
+        "";
+      if (!resolvedGoogleKey && context?.supabase && context?.userId) {
+        try {
+          const { data: conn } = await (context.supabase as any)
+            .from("b2b_connections")
+            .select("key_ciphertext")
+            .eq("user_id", context.userId)
+            .eq("provider", "google_places")
+            .maybeSingle();
+          if (conn?.key_ciphertext) resolvedGoogleKey = safeDecryptKey(conn.key_ciphertext);
+        } catch { /* ignore */ }
+      }
+
+      let serperKey = "";
+      let firecrawlKey = "";
+      let serperCredits: number | null = null;
+      let serperCreditWarning: string | null = null;
+      if (data.allowPaid) {
+        serperKey = await resolveOptionalPaidKey(context, "serper");
+        firecrawlKey = await resolveOptionalPaidKey(context, "firecrawl");
+        if (serperKey) {
+          try {
+            const { getSerperAccount } = await import("./discovery/paid-providers.server");
+            const account = await getSerperAccount(serperKey);
+            if (account.ok && typeof account.credits === "number") {
+              serperCredits = account.credits;
+              if (account.credits <= 0)
+                serperCreditWarning =
+                  "Sua chave Serper est? sem cr?ditos. Recarregue em serper.dev.";
+              else if (account.credits < data.neighborhoods.length)
+                serperCreditWarning = `Cr?ditos Serper (${account.credits}) podem ser insuficientes para ${data.neighborhoods.length} bairros (1 chamada/bairro).`;
+              else if (account.credits <= 20)
+                serperCreditWarning = `Cr?ditos Serper baixos: ${account.credits} restantes.`;
+            } else if (!account.ok) {
+              serperCreditWarning = account.error || "N?o foi poss?vel verificar saldo Serper.";
+            }
+          } catch { /* ignore */ }
+        }
+      }
+
+      const allRaw: any[] = [];
+      const perNeighborhood: Array<{
+        neighborhood: string;
+        count: number;
+        raw: number;
+        error: string | null;
+      }> = [];
+      const concurrency = 2;
+      const queue = [...data.neighborhoods];
+      let serperCalls = 0;
+
+      async function worker() {
+        while (queue.length) {
+          const neighborhood = queue.shift();
+          if (!neighborhood) break;
+          try {
+            const boundary = await getAdministrativeBoundary(data.city, data.state, neighborhood);
+            const bbox =
+              boundary?.bbox ||
+              bboxFromCircle(
+                boundary?.center || CITIES_COORDS[data.city] || { lat: -30.0346, lng: -51.2177 },
+                3,
+              );
+            const center = boundary?.center || {
+              lat: (bbox.latMin + bbox.latMax) / 2,
+              lng: (bbox.lngMin + bbox.lngMax) / 2,
+            };
+
+            const localRaw: any[] = [];
+
+            // OSM
+            try {
+              const osm = await searchAllOSM(bbox, niche.osm, keywords, data.city, 150);
+              for (const r of osm) {
+                (r as any).neighborhood = (r as any).neighborhood || neighborhood;
+                localRaw.push(r);
+              }
+            } catch { /* ignore */ }
+
+            // Google Places
+            if (resolvedGoogleKey) {
+              try {
+                const places = await searchGooglePlacesMultiQuadrant(
+                  bbox,
+                  keywords,
+                  data.city,
+                  resolvedGoogleKey,
+                  150,
+                );
+                for (const r of places) {
+                  (r as any).neighborhood = (r as any).neighborhood || neighborhood;
+                  localRaw.push(r);
+                }
+              } catch { /* ignore */ }
+            }
+
+            // Serper Maps (1 credit/bairro) - melhor fonte para contatos reais
+            if (
+              data.allowPaid &&
+              serperKey &&
+              !(serperCreditWarning && /sem cr?ditos/i.test(serperCreditWarning))
+            ) {
+              try {
+                const { searchSerperMaps } = await import("./discovery/paid-providers.server");
+                const q =
+                  `${keywords.slice(0, 2).join(" ")} em ${neighborhood}, ${data.city}`.slice(
+                    0,
+                    200,
+                  );
+                const maps = await searchSerperMaps(q, serperKey, data.city, {
+                  lat: center.lat,
+                  lng: center.lng,
+                  zoom: 14,
+                  limit: 20,
+                });
+                serperCalls++;
+                for (const r of maps) {
+                  (r as any).neighborhood = (r as any).neighborhood || neighborhood;
+                  localRaw.push(r);
+                }
+              } catch { /* ignore */ }
+            }
+
+            // Firecrawl leve em sites sem contato
+            if (data.allowPaid && firecrawlKey && localRaw.length > 0) {
+              try {
+                const { scrapeWithFirecrawl } = await import("./discovery/paid-providers.server");
+                const urls = [
+                  ...new Set(
+                    localRaw
+                      .map((r) => r.website)
+                      .filter((u): u is string => typeof u === "string" && !!u),
+                  ),
+                ].slice(0, 2);
+                for (const url of urls) {
+                  const scraped = await scrapeWithFirecrawl(url, firecrawlKey);
+                  if (scraped) {
+                    const owner = localRaw.find((r) => r.website === url);
+                    localRaw.push({
+                      ...scraped.record,
+                      name: owner?.name ?? new URL(url).hostname,
+                      city: data.city,
+                      neighborhood,
+                      siteDiagnosis: scraped.diagnosis,
+                    });
+                  }
+                }
+              } catch { /* ignore */ }
+            }
+
+            // filtro leve por bbox/pol?gono do bairro
+            const filtered = localRaw.filter((r) => {
+              if (r.lat == null || r.lng == null) return true;
+              if (boundary?.polygon?.length)
+                return pointInPolygon({ lat: r.lat, lng: r.lng }, boundary.polygon);
+              return (
+                r.lat >= bbox.latMin &&
+                r.lat <= bbox.latMax &&
+                r.lng >= bbox.lngMin &&
+                r.lng <= bbox.lngMax
+              );
+            });
+
+            allRaw.push(...filtered);
+            perNeighborhood.push({
+              neighborhood,
+              count: filtered.length,
+              raw: localRaw.length,
+              error: null,
+            });
+          } catch (e) {
+            perNeighborhood.push({
+              neighborhood,
+              count: 0,
+              raw: 0,
+              error: e instanceof Error ? e.message : "falha",
+            });
+          }
+        }
+      }
+
+      await Promise.allSettled(
+        Array.from({ length: Math.min(concurrency, queue.length || 1) }, () => worker()),
+      );
+
+      // merge + dedupe
+      const merged = mergeRecords(allRaw);
+      let leads = dedupeLeads(merged);
+      leads = identifyEnterpriseNetworks(leads);
+      leads = diversifyLeads(leads);
+      leads = leads.map((l) => {
+        try {
+          calculateLeadScores(l, keywords, niche.relatedCategories || [], niche.cnaes || []);
+        } catch { /* ignore */ }
+        const completeness = calculateCompleteness(l);
+        const contactChannels = buildContactChannels(l);
+        const qualityStatus = buildFieldProvenance(l);
+        return { ...l, completeness, contactChannels, qualityStatus };
+      });
+      leads.sort((a, b) => (b.relevanceScore ?? b.score ?? 0) - (a.relevanceScore ?? a.score ?? 0));
+
+      // enrichment leve opcional
+      if (data.enrich) {
+        try {
+          const batch = await enrichLeadsBatch(leads.slice(0, 60), {
+            googlePlacesKey: resolvedGoogleKey || undefined,
+          });
+          const byKey = new Map(batch.leads.map((l) => [l.key, l]));
+          leads = leads.map((l) => byKey.get(l.key) || l);
+        } catch { /* ignore */ }
+      }
+
+      const withContact = leads.filter(
+        (l) => (l.phones?.length || 0) > 0 || (l.emails?.length || 0) > 0 || !!l.website,
+      ).length;
+
+      return {
+        leads,
+        terms: keywords,
+        relatedCategories: niche.relatedCategories || [],
+        cnaes: niche.cnaes || [],
+        stats: {
+          cells: data.neighborhoods.length,
+          cellsPending: 0,
+          cellsCompleted: data.neighborhoods.length,
+          truncated: false,
+          raw: allRaw.length,
+          unique: leads.length,
+          duplicatesIgnored: Math.max(0, allRaw.length - leads.length),
+          sources: {
+            googlePlaces: allRaw.filter((r) => r.source === "google_maps").length,
+            osm: allRaw.filter((r) => r.source === "osm" || r.source === "nominatim").length,
+            web: allRaw.filter((r) => r.source === "site").length,
+            receita: allRaw.filter((r) => r.source === "receita").length,
+            serper: allRaw.filter((r) => r.source === "serper").length,
+            firecrawl: allRaw.filter((r) => r.source === "firecrawl").length,
+          },
+          hasGoogleKey: Boolean(resolvedGoogleKey),
+          paidUsed: Boolean(allRaw.some((r) => r.source === "serper" || r.source === "firecrawl")),
+          serperCredits,
+          serperCreditWarning: serperCreditWarning
+            ? `${serperCreditWarning} Chamadas Serper nesta busca: ${serperCalls}. Leads com contato: ${withContact}/${leads.length}.`
+            : serperCalls > 0
+              ? `Chamadas Serper nesta busca: ${serperCalls}. Leads com contato: ${withContact}/${leads.length}.`
+              : null,
+        },
+        perNeighborhood: perNeighborhood.sort((a, b) => b.count - a.count),
+        error:
+          leads.length === 0
+            ? "Nenhuma empresa encontrada nos bairros selecionados. Tente adicionar bairros ou ampliar termos."
+            : null,
+      };
+    },
+  );

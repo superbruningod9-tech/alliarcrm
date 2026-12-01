@@ -120,8 +120,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       osm: number;
       web: number;
       receita: number;
+      serper?: number;
+      firecrawl?: number;
     };
     hasGoogleKey?: boolean;
+    paidUsed?: boolean;
   } | null>(null);
 
   // Evolução B2B: expansão progressiva + assistência de IA
@@ -141,6 +144,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   } | null>(null);
   const [mapProvider, setMapProvider] = useState<"osm" | "carto">("osm");
   const [selectedMapLeadKey, setSelectedMapLeadKey] = useState<string | null>(null);
+  const [allowPaid, setAllowPaid] = useState(false);
 
   const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
   const hydratedKeyRef = useRef<string | null>(null);
@@ -303,6 +307,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           area: area as never,
           enrich: false,
           city,
+          allowPaid,
           cursor: isContinue && cursor ? {
             pendingCells: cursor.pendingCells,
             completedCellIds: cursor.completedCellIds,
@@ -381,6 +386,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
             area: { type: "circle" as const, center, radiusKm: radiusKmStep } as never,
             enrich: false,
             city,
+            allowPaid,
             cursor: nextCursor ? { pendingCells: nextCursor.pendingCells, completedCellIds: nextCursor.completedCellIds } : undefined,
           },
         });
@@ -758,6 +764,17 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           Pesquisa progressiva (até 50 km)
         </Button>
         {progressive && <Button size="sm" variant="destructive" onClick={() => { progressiveCancelRef.current = true; }}>Parar expansão</Button>}
+        <label className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-[11px] cursor-pointer" title="Serper e Firecrawl podem gerar cobrança por consulta. Só são usados se você tiver chave salva no backend e marcar esta opção.">
+          <input
+            type="checkbox"
+            checked={allowPaid}
+            onChange={(e) => {
+              if (e.target.checked && !window.confirm("Atenção: Serper/Firecrawl são provedores pagos e podem gerar cobrança por consulta. Deseja permitir seu uso nesta pesquisa?")) return;
+              setAllowPaid(e.target.checked);
+            }}
+          />
+          Permitir provedores pagos (cobrança)
+        </label>
       </div>
 
       {/* Assistente de IA: interpreta intenção e sugere termos do mesmo segmento */}
@@ -812,6 +829,15 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               <span>Pendentes: {p.hasMore ? "sim" : "não"}</span>
             </div>
           ))}
+        </div>
+      )}
+
+      {searchStats && (
+        <div className="rounded-xl border bg-card p-2.5 text-[11px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+          <span>Fontes gratuitas: OSM {searchStats.sources?.osm ?? 0} · Receita {searchStats.sources?.receita ?? 0} · Site {searchStats.sources?.web ?? 0}</span>
+          {searchStats.hasGoogleKey && <span>Google Places: {searchStats.sources?.googlePlaces ?? 0}</span>}
+          {searchStats.paidUsed && <span className="text-amber-600">Pagas: Serper {searchStats.sources?.serper ?? 0} · Firecrawl {searchStats.sources?.firecrawl ?? 0}</span>}
+          <span>Duplicadas ignoradas: {searchStats.duplicatesIgnored ?? 0}</span>
         </div>
       )}
 

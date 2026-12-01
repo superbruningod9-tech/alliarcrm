@@ -30,6 +30,8 @@ const areaInput = z.object({
   ]).optional(),
   enrich: z.boolean().default(false),
   googlePlacesKey: z.string().optional(),
+  /** Autorização explícita do usuário para usar provedores pagos (cobrança por consulta). */
+  allowPaid: z.boolean().default(false),
   cursor: z.object({
     pendingCells: z.array(z.object({
       id: z.string(),
@@ -85,6 +87,25 @@ async function resolveGoogleKey(context: any, fallbackKey?: string): Promise<str
   return key;
 }
 
+/** Chaves de provedores opcionais: apenas no backend, nunca vindas do frontend. */
+async function resolveOptionalPaidKey(context: any, provider: "serper" | "firecrawl"): Promise<string> {
+  try {
+    const sb = context?.supabase;
+    const uid = context?.userId;
+    if (!sb || !uid) return "";
+    const { data: conn } = await sb
+      .from("b2b_connections")
+      .select("key_ciphertext")
+      .eq("user_id", uid)
+      .eq("provider", provider)
+      .maybeSingle();
+    return conn?.key_ciphertext ? safeDecryptKey(conn.key_ciphertext) : "";
+  } catch (err) {
+    console.warn(`[Discovery] Erro ao buscar chave ${provider}:`, err);
+    return "";
+  }
+}
+
 export interface DiscoverAreaStats {
   cells: number;
   cellsPending?: number;
@@ -98,8 +119,11 @@ export interface DiscoverAreaStats {
     osm: number;
     web: number;
     receita: number;
+    serper?: number;
+    firecrawl?: number;
   };
   hasGoogleKey: boolean;
+  paidUsed?: boolean;
 }
 
 export interface DiscoverAreaResult {
@@ -308,6 +332,37 @@ export const discoverArea = createServerFn({ method: "POST" })
       console.warn("[Discovery] Falha no OSM:", e instanceof Error ? e.message : e);
     }
 
+    // 5.1 Provedores pagos OPCIONAIS — somente com autorização explícita e chave salva no backend
+    let serperRecords: any[] = [];
+    let firecrawlRecords: any[] = [];
+    if (data.allowPaid) {
+      const serperKey = await resolveOptionalPaidKey(context, "serper");
+      if (serperKey) {
+        try {
+          const { searchSerper } = await import("./discovery/paid-providers.server");
+          serperRecords = await searchSerper(`${keywords.slice(0, 2).join(" ")} em ${city}`, serperKey, city, 10);
+        } catch (err) {
+          console.warn("[Discovery] Falha no Serper:", err instanceof Error ? err.message : err);
+        }
+      }
+      const firecrawlKey = await resolveOptionalPaidKey(context, "firecrawl");
+      if (firecrawlKey) {
+        try {
+          const { scrapeWithFirecrawl } = await import("./discovery/paid-providers.server");
+          const candidates = [...osmRecords, ...placesRecords, ...serperRecords];
+          const urls = [...new Set(candidates.map((r) => r.website).filter((u): u is string => typeof u === "string" && u.length > 0))].slice(0, 2);
+          for (const url of urls) {
+            const scraped = await scrapeWithFirecrawl(url, firecrawlKey);
+            if (!scraped) continue;
+            const owner = candidates.find((r) => r.website === url);
+            firecrawlRecords.push({ ...scraped.record, name: owner?.name ?? new URL(url).hostname, city, siteDiagnosis: scraped.diagnosis });
+          }
+        } catch (err) {
+          console.warn("[Discovery] Falha no Firecrawl:", err instanceof Error ? err.message : err);
+        }
+      }
+    }
+
     // 6. Busca Complementar por Categoria Relacionada quando a primeira passagem tiver baixo retorno (< 25 itens)
     if (placesRecords.length + osmRecords.length < 25 && niche.relatedCategories?.length) {
       const fallbackCategories = niche.relatedCategories.slice(0, 2);
@@ -399,7 +454,7 @@ export const discoverArea = createServerFn({ method: "POST" })
     );
 
     // 10. Filtragem por polígono (se desenhado ou limite administrativo) e fusão com deduplicação, identidade de redes e diversidade
-    const allRaw = [...osmRecords, ...placesRecords, ...fiscalRecords].filter(
+    const allRaw = [...osmRecords, ...placesRecords, ...fiscalRecords, ...serperRecords, ...firecrawlRecords].filter(
       (r) => !poly || r.lat == null || r.lng == null || pointInPolygon({ lat: r.lat, lng: r.lng }, poly)
     );
 
@@ -470,8 +525,11 @@ export const discoverArea = createServerFn({ method: "POST" })
           osm: osmRecords.length,
           web: webEnrichedCount,
           receita: fiscalRecords.length,
+          serper: serperRecords.length,
+          firecrawl: firecrawlRecords.length,
         },
         hasGoogleKey: Boolean(resolvedGoogleKey),
+        paidUsed: Boolean(serperRecords.length || firecrawlRecords.length),
       },
       cursor: {
         pendingCells: Array.from(pendingMap.values()),

@@ -112,7 +112,7 @@ export function sameEntity(a: RawRecord, b: RawRecord): boolean {
   return false;
 }
 
-const PRIORITY: Record<SourceName, number> = { receita: 5, google_maps: 4, site: 3, osm: 2, nominatim: 1, manual: 0 };
+const PRIORITY: Record<SourceName, number> = { receita: 5, google_maps: 4, site: 3, serper: 3, firecrawl: 3, osm: 2, nominatim: 1, manual: 0 };
 
 const NOISE_EMAIL = /(noreply|no-reply|donotreply|exemplo\.com|example\.com|sentry|wixpress|\.png|\.jpg|\.gif|\.webp|\.svg)/i;
 export const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e) && !NOISE_EMAIL.test(e);

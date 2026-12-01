@@ -56,7 +56,9 @@ function parseJsonStringArray(text: string): string[] {
   try {
     const parsed: unknown = JSON.parse(match[0]);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 1).slice(0, 12);
+    return parsed
+      .filter((x): x is string => typeof x === "string" && x.trim().length > 1)
+      .slice(0, 12);
   } catch {
     return [];
   }
@@ -66,7 +68,13 @@ function parseJsonStringArray(text: string): string[] {
 export const suggestB2BSearchTerms = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
-    z.object({ niche: z.string().min(2).max(120), city: z.string().max(100).optional(), terms: z.array(z.string().max(120)).max(40).optional() }).parse(input),
+    z
+      .object({
+        niche: z.string().min(2).max(120),
+        city: z.string().max(100).optional(),
+        terms: z.array(z.string().max(120)).max(40).optional(),
+      })
+      .parse(input),
   )
   .handler(async ({ data }) => {
     try {
@@ -76,17 +84,27 @@ export const suggestB2BSearchTerms = createServerFn({ method: "POST" })
           content: `Segmento: ${data.niche}\nCidade: ${data.city ?? "não informada"}\nTermos já considerados: ${(data.terms ?? []).join(", ") || "nenhum"}`,
         },
       ]);
-      const terms = [...new Set([...parseJsonStringArray(text), ...(data.terms ?? [])])].slice(0, 20);
+      const terms = [...new Set([...parseJsonStringArray(text), ...(data.terms ?? [])])].slice(
+        0,
+        20,
+      );
       return { terms, error: null as string | null };
     } catch (e) {
-      return { terms: [] as string[], error: e instanceof Error ? e.message : "Falha ao sugerir termos" };
+      return {
+        terms: [] as string[],
+        error: e instanceof Error ? e.message : "Falha ao sugerir termos",
+      };
     }
   });
 
 /** Interpreta uma descrição livre e devolve uma prévia dos filtros B2B para confirmação do usuário. */
 export const interpretB2BSearchIntent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ text: z.string().min(5).max(1000), city: z.string().max(100).optional() }).parse(input))
+  .inputValidator((input: unknown) =>
+    z
+      .object({ text: z.string().min(5).max(1000), city: z.string().max(100).optional() })
+      .parse(input),
+  )
   .handler(async ({ data }) => {
     const empty = {
       niches: [] as string[],
@@ -99,23 +117,51 @@ export const interpretB2BSearchIntent = createServerFn({ method: "POST" })
       notes: "",
     };
     try {
-      const text = await runAi(INTENT_SYSTEM, [{ role: "user", content: `Solicitação: ${data.text}\nCidade atual: ${data.city ?? "não informada"}` }]);
+      const text = await runAi(INTENT_SYSTEM, [
+        {
+          role: "user",
+          content: `Solicitação: ${data.text}\nCidade atual: ${data.city ?? "não informada"}`,
+        },
+      ]);
       const obj = parseJsonObject(text);
       if (!obj) return { ...empty, error: "Não foi possível interpretar a solicitação." };
-      const list = (key: string) => (Array.isArray(obj[key]) ? (obj[key] as unknown[]).filter((x): x is string => typeof x === "string").map((s) => s.trim()).filter(Boolean).slice(0, 8) : []);
+      const list = (key: string) =>
+        Array.isArray(obj[key])
+          ? (obj[key] as unknown[])
+              .filter((x): x is string => typeof x === "string")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .slice(0, 8)
+          : [];
       return {
         niches: list("niches"),
         terms: list("terms"),
         city: typeof obj["city"] === "string" && obj["city"].trim() ? obj["city"].trim() : null,
-        state: typeof obj["state"] === "string" && obj["state"].trim().length === 2 ? obj["state"].trim().toUpperCase() : null,
-        radiusKm: typeof obj["radiusKm"] === "number" && obj["radiusKm"] >= 1 && obj["radiusKm"] <= 50 ? obj["radiusKm"] : null,
-        contactPriority: list("contactPriority").filter((s) => ["telefone", "email", "whatsapp", "site"].includes(s)),
-        qualityMin: typeof obj["qualityMin"] === "number" && obj["qualityMin"] >= 0 && obj["qualityMin"] <= 100 ? obj["qualityMin"] : null,
+        state:
+          typeof obj["state"] === "string" && obj["state"].trim().length === 2
+            ? obj["state"].trim().toUpperCase()
+            : null,
+        radiusKm:
+          typeof obj["radiusKm"] === "number" && obj["radiusKm"] >= 1 && obj["radiusKm"] <= 50
+            ? obj["radiusKm"]
+            : null,
+        contactPriority: list("contactPriority").filter((s) =>
+          ["telefone", "email", "whatsapp", "site"].includes(s),
+        ),
+        qualityMin:
+          typeof obj["qualityMin"] === "number" &&
+          obj["qualityMin"] >= 0 &&
+          obj["qualityMin"] <= 100
+            ? obj["qualityMin"]
+            : null,
         notes: typeof obj["notes"] === "string" ? obj["notes"].slice(0, 300) : "",
         error: null as string | null,
       };
     } catch (e) {
-      return { ...empty, error: e instanceof Error ? e.message : "Falha ao interpretar a solicitação" };
+      return {
+        ...empty,
+        error: e instanceof Error ? e.message : "Falha ao interpretar a solicitação",
+      };
     }
   });
 

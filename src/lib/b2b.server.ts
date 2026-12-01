@@ -44,6 +44,32 @@ export async function disconnectB2B(context: B2BContext, tenantId: string) {
   if (error) throw error;
   return { connected: false };
 }
+
+/** Salva chave de provedor opcional (Serper/Firecrawl) criptografada, sem chamada paga de verificação. */
+export const optionalProviderInput = tenantInput.extend({
+  provider: z.enum(['serper', 'firecrawl']),
+  apiKey: z.string().trim().min(8).max(512),
+});
+export async function connectOptionalB2BProvider(context: B2BContext, input: z.infer<typeof optionalProviderInput>) {
+  await authorizeB2B(context, input.tenantId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { error } = await supabaseAdmin.from('b2b_connections').upsert({
+    user_id: context.userId,
+    tenant_id: input.tenantId,
+    provider: input.provider,
+    key_ciphertext: encryptB2B(input.apiKey),
+    connected_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+  return { connected: true, verified: false };
+}
+export async function disconnectOptionalB2BProvider(context: B2BContext, tenantId: string, provider: 'serper' | 'firecrawl') {
+  await authorizeB2B(context, tenantId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { error } = await supabaseAdmin.from('b2b_connections').delete().eq('user_id', context.userId).eq('tenant_id', tenantId).eq('provider', provider);
+  if (error) throw error;
+  return { connected: false };
+}
 export async function enrichB2B(context: B2BContext, input: z.infer<typeof enrichInput>) {
   await authorizeB2B(context, input.tenantId);
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');

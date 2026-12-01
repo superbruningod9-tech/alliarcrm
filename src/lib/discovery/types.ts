@@ -1,4 +1,4 @@
-export type SourceName = "osm" | "google_maps" | "receita" | "site" | "nominatim" | "manual";
+export type SourceName = "osm" | "google_maps" | "receita" | "site" | "nominatim" | "manual" | "serper" | "firecrawl";
 
 export type CompanyType = "matriz" | "filial" | "independente" | "desconhecido";
 export type RelationType = "matriz" | "filial" | "franquia" | "independente" | "desconhecido";

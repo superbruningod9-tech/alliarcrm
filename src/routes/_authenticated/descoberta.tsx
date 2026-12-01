@@ -247,8 +247,23 @@ export function DiscoveryPage() {
   const [osmNeighborhoodsBusy, setOsmNeighborhoodsBusy] = useState(false);
   const [selectedNeighborhoods, setSelectedNeighborhoods] = useState<Set<string>>(new Set());
   const [neighborhoodSearchBusy, setNeighborhoodSearchBusy] = useState(false);
+  const neighborhoodCancelRef = useRef(false);
+  const [neighborhoodProgress, setNeighborhoodProgress] = useState<{
+    done: number;
+    total: number;
+    currentBatch: string[];
+    leadsSoFar: number;
+    serperCalls: number;
+  } | null>(null);
+  const [paidTermsPerBairro, setPaidTermsPerBairro] = useState(2);
   const [perNeighborhoodStats, setPerNeighborhoodStats] = useState<
-    Array<{ neighborhood: string; count: number; raw: number; error: string | null }>
+    Array<{
+      neighborhood: string;
+      count: number;
+      raw: number;
+      error: string | null;
+      serperCalls?: number;
+    }>
   >([]);
 
   const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
@@ -702,65 +717,167 @@ export function DiscoveryPage() {
       toast.error("Selecione ao menos um bairro.");
       return;
     }
+
+    const nichesArr = [
+      ...new Set([
+        ...niche
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c),
+      ]),
+    ]
+      .filter(Boolean)
+      .slice(0, 5);
+    const baseTerms = Array.from(new Set([...nichesArr, ...aiTerms])).filter(Boolean);
+    const paidTermsPerNeighborhood = Math.max(
+      1,
+      Math.min(3, allowPaid ? baseTerms.length || 1 : 0),
+    );
+    const estimatedCalls = allowPaid ? neighborhoods.length * paidTermsPerNeighborhood : 0;
+
     if (allowPaid) {
       const ok = window.confirm(
-        `Busca em ${neighborhoods.length} bairro(s) com provedores pagos autorizados. Serper Maps pode consumir ~1 crédito por bairro. Continuar?`,
+        `Busca em ${neighborhoods.length} bairro(s) ? at? ${paidTermsPerNeighborhood} termo(s) com provedores pagos. Estimativa Serper Maps: ~${estimatedCalls} cr?dito(s) (1 por consulta). Continuar?`,
       );
       if (!ok) return;
     }
-    setNeighborhoodSearchBusy(true);
-    setNote(null);
-    try {
-      const r = await discoverByNeighborhoodsRef({
-        data: {
-          city,
-          state,
-          niches: [
-            ...new Set([
-              ...niche
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean),
-              ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c),
-            ]),
-          ]
-            .filter(Boolean)
-            .slice(0, 5),
-          neighborhoods: neighborhoods.slice(0, 30),
-          expand,
-          extraTerms: aiTerms.slice(0, 40),
-          allowPaid,
-          enrich: false,
-        } as any,
-      });
 
-      setLeads((prev) => {
-        const combined = [...prev, ...((r.leads || []) as MasterLead[])];
-        const seen = new Set<string>();
-        const out: MasterLead[] = [];
-        for (const l of combined) {
-          if (!seen.has(l.key)) {
-            seen.add(l.key);
-            out.push(l);
-          }
+    neighborhoodCancelRef.current = false;
+    setNeighborhoodSearchBusy(true);
+    setNeighborhoodProgress({
+      done: 0,
+      total: neighborhoods.length,
+      currentBatch: [],
+      leadsSoFar: 0,
+      serperCalls: 0,
+    });
+    setPerNeighborhoodStats([]);
+    setNote(null);
+
+    const BATCH_SIZE = 4;
+    const batches: string[][] = [];
+    for (let i = 0; i < neighborhoods.length; i += BATCH_SIZE)
+      batches.push(neighborhoods.slice(i, i + BATCH_SIZE));
+
+    const seenKeys = new Set(leads.map((l) => l.key));
+    let accLeads: MasterLead[] = [...leads];
+    let accPerNeighborhood: Array<{
+      neighborhood: string;
+      count: number;
+      raw: number;
+      error: string | null;
+      serperCalls?: number;
+    }> = [];
+    let totalSerperCalls = 0;
+    let lastStats: { serperCreditWarning?: string | null } | null = null;
+    let stoppedByCredits = false;
+
+    try {
+      for (let bi = 0; bi < batches.length; bi++) {
+        if (neighborhoodCancelRef.current) break;
+        const batch = batches[bi]!;
+        setNeighborhoodProgress((p) => ({
+          ...(p || {
+            done: 0,
+            total: neighborhoods.length,
+            leadsSoFar: accLeads.length,
+            serperCalls: totalSerperCalls,
+          }),
+          done: bi * BATCH_SIZE,
+          total: neighborhoods.length,
+          currentBatch: batch,
+          leadsSoFar: accLeads.length,
+          serperCalls: totalSerperCalls,
+        }));
+
+        const r = await discoverByNeighborhoodsRef({
+          data: {
+            city,
+            state,
+            niches: nichesArr,
+            neighborhoods: batch,
+            expand,
+            extraTerms: aiTerms.slice(0, 40),
+            allowPaid: allowPaid && !stoppedByCredits,
+            enrich: false,
+            maxPaidQueriesPerNeighborhood: paidTermsPerNeighborhood || 1,
+            maxTermsPerNeighborhood: Math.max(2, Math.min(6, baseTerms.length || 4)),
+          },
+        });
+
+        const batchLeads = ((r.leads || []) as MasterLead[]).filter((l) => {
+          if (!l?.key || seenKeys.has(l.key)) return false;
+          seenKeys.add(l.key);
+          return true;
+        });
+        accLeads = [...accLeads, ...batchLeads];
+        accPerNeighborhood = [...accPerNeighborhood, ...((r.perNeighborhood || []) as Array<{ neighborhood: string; count: number; raw: number; error: string | null; serperCalls?: number }>)];
+        const rStats = r.stats as { serperCalls?: number; serperCredits?: number | null; serperCreditWarning?: string | null; raw?: number; duplicatesIgnored?: number; sources?: Record<string, number> } | undefined;
+        const rPerN = (r.perNeighborhood || []) as Array<{ serperCalls?: number }>;
+        totalSerperCalls += Number(rStats?.serperCalls) || rPerN.reduce((s, n) => s + (Number(n.serperCalls) || 0), 0);
+        lastStats = (r.stats as { serperCreditWarning?: string | null } | null) ?? null;
+
+        if (typeof rStats?.serperCredits === "number" && rStats.serperCredits <= 0)
+          stoppedByCredits = true;
+        if (String(rStats?.serperCreditWarning || "").toLowerCase().includes("sem cr"))
+          stoppedByCredits = true;
+
+        setLeads(accLeads);
+        setPerNeighborhoodStats([...accPerNeighborhood].sort((a, b) => b.count - a.count));
+        setSearchStats((prev) => {
+          const pSrc = (prev?.sources || {}) as Record<string, number>;
+          const sSrc = (r.stats?.sources || {}) as Record<string, number>;
+          return {
+            ...(prev || {}),
+            ...(r.stats || {}),
+            cells: accPerNeighborhood.length,
+            cellsCompleted: accPerNeighborhood.length,
+            raw: (Number(prev?.raw) || 0) + (Number(r.stats?.raw) || 0),
+            unique: accLeads.length,
+            duplicatesIgnored: (Number(prev?.duplicatesIgnored) || 0) + (Number(r.stats?.duplicatesIgnored) || 0),
+            sources: {
+              googlePlaces: (Number(pSrc.googlePlaces) || 0) + (Number(sSrc.googlePlaces) || 0),
+              osm: (Number(pSrc.osm) || 0) + (Number(sSrc.osm) || 0),
+              web: (Number(pSrc.web) || 0) + (Number(sSrc.web) || 0),
+              receita: (Number(pSrc.receita) || 0) + (Number(sSrc.receita) || 0),
+              serper: (Number(pSrc.serper) || 0) + (Number(sSrc.serper) || 0),
+              firecrawl: (Number(pSrc.firecrawl) || 0) + (Number(sSrc.firecrawl) || 0),
+            },
+            serperCreditWarning: (r.stats as { serperCreditWarning?: string | null } | undefined)?.serperCreditWarning || prev?.serperCreditWarning || null,
+          } as unknown as typeof searchStats;
+        });
+        if (r.relatedCategories) setRelatedCategories(r.relatedCategories);
+        if (r.cnaes) setCnaes(r.cnaes);
+        setNeighborhoodProgress({
+          done: Math.min((bi + 1) * BATCH_SIZE, neighborhoods.length),
+          total: neighborhoods.length,
+          currentBatch: [],
+          leadsSoFar: accLeads.length,
+          serperCalls: totalSerperCalls,
+        });
+
+        if (stoppedByCredits) {
+          toast.warning(
+            "Cr?ditos Serper esgotados. Busca continuou sem novas chamadas pagas.",
+          );
+          break;
         }
-        return out;
-      });
-      setSearchStats(r.stats as any);
-      setPerNeighborhoodStats((r.perNeighborhood || []) as any);
-      if (r.relatedCategories) setRelatedCategories(r.relatedCategories);
-      if (r.cnaes) setCnaes(r.cnaes);
-      const withContact = ((r.leads || []) as any[]).filter(
+      }
+
+      const withContact = accLeads.filter(
         (l) => (l.phones?.length || 0) > 0 || (l.emails?.length || 0) > 0 || !!l.website,
       ).length;
-      toast.success(
-        `Busca por bairros concluída: ${r.leads?.length ?? 0} empresas únicas, ${withContact} com contato.`,
-      );
-      if (r.error) setNote(r.error);
+      const msg = neighborhoodCancelRef.current
+        ? `Busca cancelada: ${accLeads.length} leads acumulados (${withContact} com contato).`
+        : `Busca por bairros conclu?da: ${accLeads.length} leads (${withContact} com contato) em ${accPerNeighborhood.length} bairro(s).`;
+      toast.success(msg);
+      if (lastStats?.serperCreditWarning) setNote(String(lastStats.serperCreditWarning));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha na busca por bairros");
     } finally {
       setNeighborhoodSearchBusy(false);
+      setNeighborhoodProgress((p) => (p ? { ...p, currentBatch: [] } : p));
     }
   }
 
@@ -1515,6 +1632,38 @@ export function DiscoveryPage() {
                   })}
                 </div>
               </div>
+              {(() => {
+                const activeTerms = Array.from(new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c), ...aiTerms])).filter(Boolean);
+                const estPaid = allowPaid ? selectedNeighborhoods.size * Math.max(1, Math.min(paidTermsPerBairro, activeTerms.length || 1)) : 0;
+                return (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2 text-[11px]">
+                    <span className="text-muted-foreground">
+                      <b className="text-foreground">{activeTerms.length}</b> termo(s) × <b className="text-foreground">{selectedNeighborhoods.size}</b> bairro(s)
+                      {allowPaid ? <> • estimativa <b className="text-foreground">~{estPaid}</b> crédito(s) Serper</> : <> • modo grátis</>}
+                    </span>
+                    {allowPaid && (
+                      <label className="flex items-center gap-1 text-muted-foreground">
+                        Termos pagos/bairro
+                        <select
+                          className="h-7 rounded border bg-background px-1 text-[11px]"
+                          value={paidTermsPerBairro}
+                          onChange={(e) => setPaidTermsPerBairro(Number(e.target.value))}
+                          disabled={neighborhoodSearchBusy}
+                        >
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <option key={n} value={n}>{n}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {activeTerms.length > 0 && (
+                      <span className="text-muted-foreground truncate max-w-full" title={activeTerms.join(", ")}>
+                        Termos: {activeTerms.slice(0, 6).join(", ")}{activeTerms.length > 6 ? ` +${activeTerms.length - 6}` : ""}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
@@ -1529,12 +1678,65 @@ export function DiscoveryPage() {
                   )}
                   Buscar {selectedNeighborhoods.size} bairro(s) × termos
                 </Button>
+                {neighborhoodSearchBusy && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      neighborhoodCancelRef.current = true;
+                      toast.info("Cancelando após o lote atual...");
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                )}
                 <span className="text-[10px] text-muted-foreground">
                   {allowPaid
-                    ? "Serper Maps: ~1 crédito por bairro (aviso antes de rodar)."
-                    : "Modo grátis: OSM/Google Places configurado. Ative provedores pagos para mais telefone."}
+                    ? `Serper Maps: ~${Math.max(
+                        1,
+                        Math.min(
+                          3,
+                          Array.from(
+                            new Set([
+                              ...niche
+                                .split(",")
+                                .map((s) => s.trim())
+                                .filter(Boolean),
+                              ...aiTerms,
+                            ]),
+                          ).filter(Boolean).length || 1,
+                        ),
+                      )} termo(s) × bairro. Confirma antes de consumir créditos.`
+                    : "Modo grátis: OSM/Google Places. Ative provedor pago para mais telefone."}
                 </span>
               </div>
+              {neighborhoodProgress && (
+                <div className="rounded-md border bg-background p-2 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">
+                      Progresso: {Math.min(neighborhoodProgress.done, neighborhoodProgress.total)}/
+                      {neighborhoodProgress.total} bairro(s)
+                    </span>
+                    <span className="text-muted-foreground">
+                      {neighborhoodProgress.leadsSoFar} leads • {neighborhoodProgress.serperCalls}{" "}
+                      chamadas Serper
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded bg-muted overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 transition-all"
+                      style={{
+                        width: `${Math.max(2, Math.min(100, (neighborhoodProgress.done / Math.max(1, neighborhoodProgress.total)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  {neighborhoodProgress.currentBatch.length > 0 && (
+                    <p className="text-muted-foreground truncate">
+                      Lote atual: {neighborhoodProgress.currentBatch.join(", ")}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1585,8 +1787,14 @@ export function DiscoveryPage() {
 
           {perNeighborhoodStats.length > 0 && (
             <div className="rounded-lg border bg-card p-2.5 text-xs space-y-1.5">
-              <p className="font-semibold">Resultado por bairro</p>
-              <div className="max-h-36 overflow-auto space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold">Resultado por bairro</p>
+                <span className="text-[10px] text-muted-foreground">
+                  {perNeighborhoodStats.reduce((a, b) => a + b.count, 0)} leads •{" "}
+                  {perNeighborhoodStats.reduce((a, b) => a + (b.serperCalls || 0), 0)} Serper
+                </span>
+              </div>
+              <div className="max-h-40 overflow-auto space-y-1">
                 {perNeighborhoodStats.map((s) => (
                   <div
                     key={s.neighborhood}
@@ -1599,7 +1807,9 @@ export function DiscoveryPage() {
                         s.error ? "text-red-600" : "text-muted-foreground",
                       )}
                     >
-                      {s.error ? `erro: ${s.error}` : `${s.count} leads (${s.raw} brutos)`}
+                      {s.error
+                        ? `erro: ${s.error}`
+                        : `${s.count} leads (${s.raw} brutos${s.serperCalls ? `, ${s.serperCalls} Serper` : ""})`}
                     </span>
                   </div>
                 ))}

@@ -34,6 +34,7 @@ import {
   dedupeLeads,
   identifyEnterpriseNetworks,
   diversifyLeads,
+  mergePhones,
 } from "./discovery";
 import { lookupCnpjBatch } from "./discovery/receita";
 import {
@@ -187,7 +188,9 @@ export interface DiscoverAreaStats {
   paidUsed?: boolean;
   serperCredits?: number | null;
   serperCreditWarning?: string | null;
-}
+  termsUsed?: string[];
+  neighborhoodsSearched?: number;
+  estimatedSerperCalls?: number;
 
 export interface DiscoverAreaResult {
   leads: MasterLead[];
@@ -1508,6 +1511,10 @@ const neighborhoodsInput = z.object({
   allowPaid: z.boolean().default(false),
   enrich: z.boolean().default(false),
   googlePlacesKey: z.string().optional(),
+  /** Máximo de consultas Serper (pagas) por bairro. Cada consulta = ~1 crédito. */
+  maxPaidQueriesPerNeighborhood: z.number().int().min(1).max(5).default(2),
+  /** Máximo de termos de busca usados por bairro em fontes gratuitas (OSM/Google). */
+  maxTermsPerNeighborhood: z.number().int().min(1).max(8).default(4),
 });
 
 export const listNeighborhoodsFn = createServerFn({ method: "POST" })
@@ -1546,6 +1553,7 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
           count: number;
           raw: number;
           error: string | null;
+          serperCalls?: number;
         }>;
       }
     > => {
@@ -1561,6 +1569,18 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
       const keywords = Array.from(
         new Set([...data.niches, ...niche.synonyms, ...(data.extraTerms ?? []).slice(0, 16)]),
       );
+
+      // Bairros × Termos: fan-out de termos para maximizar volume real
+      const baseTerms = Array.from(
+        new Set(
+          [...data.niches, ...(niche.synonyms || []), ...(data.extraTerms || [])]
+            .map((t) => String(t).trim())
+            .filter(Boolean),
+        ),
+      );
+      const freeTerms = baseTerms.slice(0, Math.max(1, data.maxTermsPerNeighborhood || 4));
+      const paidTerms = baseTerms.slice(0, Math.max(1, data.maxPaidQueriesPerNeighborhood || 2));
+      const estimatedSerperCalls = data.allowPaid ? paidTerms.length * data.neighborhoods.length : 0;
 
       // Resolve Google key once
       let resolvedGoogleKey =
@@ -1596,11 +1616,11 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
               serperCredits = account.credits;
               if (account.credits <= 0)
                 serperCreditWarning =
-                  "Sua chave Serper est? sem cr?ditos. Recarregue em serper.dev.";
-              else if (account.credits < data.neighborhoods.length)
-                serperCreditWarning = `Cr?ditos Serper (${account.credits}) podem ser insuficientes para ${data.neighborhoods.length} bairros (1 chamada/bairro).`;
-              else if (account.credits <= 20)
-                serperCreditWarning = `Cr?ditos Serper baixos: ${account.credits} restantes.`;
+                  "Sua chave Serper está sem créditos. Recarregue em serper.dev.";
+              else if (account.credits < estimatedSerperCalls)
+                serperCreditWarning = `Créditos Serper (${account.credits}) podem ser insuficientes para ${estimatedSerperCalls} chamadas estimadas (${data.neighborhoods.length} bairros × ${paidTerms.length} termo(s)).`;
+              else if (account.credits <= Math.max(20, estimatedSerperCalls))
+                serperCreditWarning = `Créditos Serper: ${account.credits} restantes. Esta busca pode usar até ~${estimatedSerperCalls} chamada(s).`;
             } else if (!account.ok) {
               serperCreditWarning = account.error || "N?o foi poss?vel verificar saldo Serper.";
             }
@@ -1614,22 +1634,25 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
         count: number;
         raw: number;
         error: string | null;
+        serperCalls?: number;
       }> = [];
-      const concurrency = 2;
+      const concurrency = 3;
       const queue = [...data.neighborhoods];
       let serperCalls = 0;
+      let serperStoppedByCredits = false;
 
       async function worker() {
         while (queue.length) {
           const neighborhood = queue.shift();
           if (!neighborhood) break;
+          let localSerperCalls = 0;
           try {
             const boundary = await getAdministrativeBoundary(data.city, data.state, neighborhood);
             const bbox =
               boundary?.bbox ||
               bboxFromCircle(
                 boundary?.center || CITIES_COORDS[data.city] || { lat: -30.0346, lng: -51.2177 },
-                3,
+                2.5,
               );
             const center = boundary?.center || {
               lat: (bbox.latMin + bbox.latMax) / 2,
@@ -1637,61 +1660,76 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
             };
 
             const localRaw: any[] = [];
+            const pushLocal = (r: any) => {
+              r.neighborhood = r.neighborhood || neighborhood;
+              if (!r.city) r.city = data.city;
+              localRaw.push(r);
+            };
 
-            // OSM
-            try {
-              const osm = await searchAllOSM(bbox, niche.osm, keywords, data.city, 150);
-              for (const r of osm) {
-                (r as any).neighborhood = (r as any).neighborhood || neighborhood;
-                localRaw.push(r);
-              }
-            } catch { /* ignore */ }
+            // Fontes gratuitas e pagas em paralelo (cada uma já é limitada internamente)
+            const sourceJobs: Promise<void>[] = [];
 
-            // Google Places
-            if (resolvedGoogleKey) {
+            // OSM - usa todos os termos gratuitos (searchAllOSM já aceita keywords)
+            sourceJobs.push((async () => {
               try {
-                const places = await searchGooglePlacesMultiQuadrant(
-                  bbox,
-                  keywords,
-                  data.city,
-                  resolvedGoogleKey,
-                  150,
-                );
-                for (const r of places) {
-                  (r as any).neighborhood = (r as any).neighborhood || neighborhood;
-                  localRaw.push(r);
-                }
+                const osm = await searchAllOSM(bbox, niche.osm, freeTerms, data.city, 180);
+                for (const r of osm) pushLocal(r);
               } catch { /* ignore */ }
+            })());
+
+            // Google Places - quadrantes com termos
+            if (resolvedGoogleKey) {
+              sourceJobs.push((async () => {
+                try {
+                  const places = await searchGooglePlacesMultiQuadrant(
+                    bbox,
+                    freeTerms,
+                    data.city,
+                    resolvedGoogleKey,
+                    180,
+                  );
+                  for (const r of places) pushLocal(r);
+                } catch { /* ignore */ }
+              })());
             }
 
-            // Serper Maps (1 credit/bairro) - melhor fonte para contatos reais
+            // Serper Maps - fan-out por termo (cada chamada = ~1 crédito). Principal alavanca de volume.
             if (
               data.allowPaid &&
               serperKey &&
+              !serperStoppedByCredits &&
               !(serperCreditWarning && /sem cr?ditos/i.test(serperCreditWarning))
             ) {
-              try {
-                const { searchSerperMaps } = await import("./discovery/paid-providers.server");
-                const q =
-                  `${keywords.slice(0, 2).join(" ")} em ${neighborhood}, ${data.city}`.slice(
-                    0,
-                    200,
-                  );
-                const maps = await searchSerperMaps(q, serperKey, data.city, {
-                  lat: center.lat,
-                  lng: center.lng,
-                  zoom: 14,
-                  limit: 20,
-                });
-                serperCalls++;
-                for (const r of maps) {
-                  (r as any).neighborhood = (r as any).neighborhood || neighborhood;
-                  localRaw.push(r);
-                }
-              } catch { /* ignore */ }
+              sourceJobs.push((async () => {
+                try {
+                  const { searchSerperMaps } = await import("./discovery/paid-providers.server");
+                  for (const term of paidTerms) {
+                    if (serperStoppedByCredits) break;
+                    if (typeof serperCredits === "number" && serperCredits - serperCalls <= 0) {
+                      serperStoppedByCredits = true;
+                      serperCreditWarning = "Créditos Serper esgotados durante a busca. Recarregue em serper.dev para continuar.";
+                      break;
+                    }
+                    const q = `${term} em ${neighborhood}, ${data.city}${data.state ? `, ${data.state}` : ""}`.slice(0, 200);
+                    const maps = await searchSerperMaps(q, serperKey, data.city, {
+                      lat: center.lat,
+                      lng: center.lng,
+                      zoom: 14,
+                      limit: 20,
+                    });
+                    serperCalls++;
+                    localSerperCalls++;
+                    for (const r of maps) pushLocal(r);
+                    // pequena folga para evitar burst
+                    if (paidTerms.length > 1) await new Promise((r) => setTimeout(r, 120));
+                  }
+                } catch { /* ignore */ }
+              })());
             }
 
-            // Firecrawl leve em sites sem contato
+            await Promise.allSettled(sourceJobs);
+
+            // Firecrawl leve em sites sem contato (limitado para não estourar tempo)
             if (data.allowPaid && firecrawlKey && localRaw.length > 0) {
               try {
                 const { scrapeWithFirecrawl } = await import("./discovery/paid-providers.server");
@@ -1701,7 +1739,7 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
                       .map((r) => r.website)
                       .filter((u): u is string => typeof u === "string" && !!u),
                   ),
-                ].slice(0, 2);
+                ].slice(0, 3);
                 for (const url of urls) {
                   const scraped = await scrapeWithFirecrawl(url, firecrawlKey);
                   if (scraped) {
@@ -1718,7 +1756,7 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
               } catch { /* ignore */ }
             }
 
-            // filtro leve por bbox/pol?gono do bairro
+            // filtro leve por bbox/polígono do bairro (mantém registros sem coords)
             const filtered = localRaw.filter((r) => {
               if (r.lat == null || r.lng == null) return true;
               if (boundary?.polygon?.length)
@@ -1737,6 +1775,7 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
               count: filtered.length,
               raw: localRaw.length,
               error: null,
+              serperCalls: localSerperCalls,
             });
           } catch (e) {
             perNeighborhood.push({
@@ -1744,6 +1783,7 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
               count: 0,
               raw: 0,
               error: e instanceof Error ? e.message : "falha",
+              serperCalls: localSerperCalls,
             });
           }
         }
@@ -1769,7 +1809,31 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
       });
       leads.sort((a, b) => (b.relevanceScore ?? b.score ?? 0) - (a.relevanceScore ?? a.score ?? 0));
 
-      // enrichment leve opcional
+      // enriquecimento web gratuito para leads sem contato (aumenta contatos reais)
+      const noContact = leads.filter(
+        (l) => !l.phones?.length && !l.emails?.length && !l.socials?.whatsapp,
+      ).slice(0, 25);
+      if (noContact.length) {
+        await Promise.allSettled(
+          noContact.map(async (l) => {
+            try {
+              const web = await discoverWebPresence(l.name, data.city, l.website);
+              if (web.phones?.length) {
+                const mergedPhones = mergePhones([
+                  ...l.phones.map((p) => ({ raw: p.e164 || p.national, source: p.sources[0] || ("site" as const) })),
+                  ...web.phones.map((raw) => ({ raw, source: "site" as const })),
+                ]);
+                l.phones = mergedPhones as any;
+              }
+              if (web.whatsapp && !l.socials?.whatsapp) l.socials = { ...(l.socials || {}), whatsapp: web.whatsapp };
+              if (web.website && !l.website) l.website = web.website;
+              if (web.emails?.length && !l.emails?.length) l.emails = web.emails.map((value) => ({ value, sources: ["site" as const] }));
+              if (web.socials && Object.keys(web.socials).length) l.socials = { ...(l.socials || {}), ...web.socials };
+            } catch { /* ignore */ }
+          }),
+        );
+      }
+
       if (data.enrich) {
         try {
           const batch = await enrichLeadsBatch(leads.slice(0, 60), {
@@ -1778,6 +1842,13 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
           const byKey = new Map(batch.leads.map((l) => [l.key, l]));
           leads = leads.map((l) => byKey.get(l.key) || l);
         } catch { /* ignore */ }
+      } else {
+        leads = leads.map((l) => {
+          const completeness = calculateCompleteness(l);
+          const contactChannels = buildContactChannels(l);
+          const qualityStatus = buildFieldProvenance(l);
+          return { ...l, completeness, contactChannels, qualityStatus };
+        });
       }
 
       const withContact = leads.filter(
@@ -1809,15 +1880,18 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
           paidUsed: Boolean(allRaw.some((r) => r.source === "serper" || r.source === "firecrawl")),
           serperCredits,
           serperCreditWarning: serperCreditWarning
-            ? `${serperCreditWarning} Chamadas Serper nesta busca: ${serperCalls}. Leads com contato: ${withContact}/${leads.length}.`
+            ? `${serperCreditWarning} Chamadas Serper: ${serperCalls}/${estimatedSerperCalls}. Leads com contato: ${withContact}/${leads.length}.`
             : serperCalls > 0
-              ? `Chamadas Serper nesta busca: ${serperCalls}. Leads com contato: ${withContact}/${leads.length}.`
-              : null,
+              ? `Chamadas Serper: ${serperCalls}/${estimatedSerperCalls} (${paidTerms.length} termo(s) × ${data.neighborhoods.length} bairro(s)). Leads com contato: ${withContact}/${leads.length}.`
+              : `Busca concluída sem Serper. Leads com contato: ${withContact}/${leads.length}.`,
+          termsUsed: freeTerms,
+          neighborhoodsSearched: data.neighborhoods.length,
+          estimatedSerperCalls,
         },
         perNeighborhood: perNeighborhood.sort((a, b) => b.count - a.count),
         error:
           leads.length === 0
-            ? "Nenhuma empresa encontrada nos bairros selecionados. Tente adicionar bairros ou ampliar termos."
+            ? "Nenhuma empresa encontrada nos bairros selecionados. Tente adicionar bairros, ampliar termos ou ativar provedor pago."
             : null,
       };
     },

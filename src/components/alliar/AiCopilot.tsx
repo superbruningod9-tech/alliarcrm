@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback, type ClipboardEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Sparkles,
   X,
@@ -29,7 +30,7 @@ import { useApp, type Lead, type Stage } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { loadUserApiKeys, type UserApiKeys } from "@/lib/api-keys";
 import { copilotChat } from "@/lib/ai.functions";
-import { researchCompany } from "@/lib/b2b-ai.functions";
+import { researchCompany, answerB2BQuestion, suggestB2BSearchTerms, suggestB2BRegions, diagnoseB2BSearch } from "@/lib/b2b-ai.functions";
 import { useAiConfig } from "@/hooks/useAiConfig";
 import { analyzeForgottenOpportunities, analyzeLeadContext } from "@/lib/radar-intelligence";
 import { brl } from "@/lib/pix";
@@ -132,6 +133,11 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
 
   const runCopilotServer = useServerFn(copilotChat);
   const runResearch = useServerFn(researchCompany);
+
+  const runB2BAnswer = useServerFn(answerB2BQuestion);
+  const runSuggestTerms = useServerFn(suggestB2BSearchTerms);
+  const runSuggestRegions = useServerFn(suggestB2BRegions);
+  const runDiagnose = useServerFn(diagnoseB2BSearch);
 
   const storageKey = useMemo(
     () => getStorageKey(app.tenantId, user?.id),
@@ -512,31 +518,37 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
     }
 
     if (userKeys.groqKey) {
-      try {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${userKeys.groqKey}`,
-          },
-          body: JSON.stringify({
-            model: "llama-3.3-70b-versatile",
-            messages: [{ role: "system", content: systemPrompt }, ...history],
-            temperature: 0.4,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            choices?: { message?: { content?: string } }[];
-          };
-          const reply = data.choices?.[0]?.message?.content?.trim();
-          if (reply) return { text: reply, provider: "Groq Llama 3.3" };
-          errors.push("Groq retornou resposta vazia.");
-        } else {
-          errors.push(`Groq HTTP ${res.status}`);
+      const groqModels = ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+      for (const groqModel of groqModels) {
+        try {
+          const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${userKeys.groqKey}`,
+            },
+            body: JSON.stringify({
+              model: groqModel,
+              messages: [{ role: "system", content: systemPrompt }, ...history],
+              temperature: 0.4,
+            }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              choices?: { message?: { content?: string } }[];
+            };
+            const reply = data.choices?.[0]?.message?.content?.trim();
+            if (reply) return { text: reply, provider: `Groq (${groqModel})` };
+            errors.push(`Groq (${groqModel}) retornou resposta vazia.`);
+          } else {
+            errors.push(`Groq (${groqModel}) HTTP ${res.status}`);
+            if (res.status === 404) continue;
+            break;
+          }
+        } catch (e) {
+          errors.push(`Groq (${groqModel}): ${e instanceof Error ? e.message : "erro de rede"}`);
+          break;
         }
-      } catch (e) {
-        errors.push(`Groq: ${e instanceof Error ? e.message : "erro de rede"}`);
       }
     }
 
@@ -880,6 +892,41 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
         },
         research: fields.length ? { fields } : undefined,
       };
+    }
+
+    if (call.name === "suggest_b2b_terms") {
+      const res = await runSuggestTerms({
+        data: {
+          niche: String(args["niche"] ?? "").trim(),
+          city: args["city"] ? String(args["city"]) : undefined,
+          terms: Array.isArray(args["terms"]) ? args["terms"].map(String) : undefined,
+        },
+      });
+      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : `${res.terms.length} termo(s) sugerido(s)`, data: res.terms } };
+    }
+
+    if (call.name === "suggest_b2b_regions") {
+      const res = await runSuggestRegions({ data: { city: String(args["city"] ?? "").trim(), niche: args["niche"] ? String(args["niche"]) : undefined } });
+      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : `${res.regions.length} região(ões) sugerida(s)`, data: res.regions } };
+    }
+
+    if (call.name === "diagnose_b2b_search") {
+      const res = await runDiagnose({
+        data: {
+          city: String(args["city"] ?? "").trim(),
+          niche: String(args["niche"] ?? "").trim(),
+          leadCount: typeof args["leadCount"] === "number" ? args["leadCount"] : 0,
+          radiusKm: typeof args["radiusKm"] === "number" ? args["radiusKm"] : 0,
+          terms: Array.isArray(args["terms"]) ? args["terms"].map(String) : [],
+          stats: (args["stats"] && typeof args["stats"] === "object" ? (args["stats"] as Record<string, unknown>) : {}) as never,
+        },
+      });
+      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : "Diagnóstico gerado", data: res.text } };
+    }
+
+    if (call.name === "answer_b2b_question") {
+      const res = await runB2BAnswer({ data: { question: String(args["question"] ?? ""), context: args["context"] ? String(args["context"]) : "" } });
+      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : "Resposta B2B gerada", data: res.text } };
     }
 
     return {
@@ -1287,11 +1334,18 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
   }
 
   return (
-    <>
+    <AnimatePresence>
       {!open && (
-        <button
+        <motion.button
+          key="copilot-fab"
+          initial={{ opacity: 0, scale: 0.85, y: 16 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.85, y: 16 }}
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          transition={{ type: "spring", stiffness: 420, damping: 28 }}
           onClick={() => setOpen(true)}
-          className="fixed bottom-5 right-5 z-40 flex items-center gap-2.5 rounded-full border border-primary/20 bg-primary/95 px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-lg backdrop-blur-md transition-all hover:scale-105 hover:bg-primary hover:shadow-xl active:scale-95"
+          className="fixed bottom-5 right-5 z-40 flex items-center gap-2.5 rounded-full border border-primary/20 bg-primary/95 px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-lg backdrop-blur-md hover:bg-primary hover:shadow-xl"
           title="Abrir Copiloto de IA"
         >
           <div className="grid size-5 place-items-center rounded-full bg-white/20">
@@ -1299,13 +1353,18 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
           </div>
           <span>Copiloto IA</span>
           <span className="flex size-2 rounded-full bg-emerald-400" />
-        </button>
+        </motion.button>
       )}
 
       {open && (
-        <div
+        <motion.div
+          key="copilot-panel"
+          initial={{ opacity: 0, scale: 0.94, y: 20 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.94, y: 20 }}
+          transition={{ type: "spring", stiffness: 380, damping: 30 }}
           className={cn(
-            "fixed bottom-5 right-5 z-50 flex flex-col rounded-2xl border border-border/80 bg-card shadow-2xl backdrop-blur-xl transition-all duration-200",
+            "fixed bottom-5 right-5 z-50 flex flex-col rounded-2xl border border-border/80 bg-card shadow-2xl backdrop-blur-xl transition-[height,width] duration-200",
             minimized ? "h-14 w-80" : "h-[580px] w-96 max-w-[calc(100vw-24px)]",
           )}
         >
@@ -1821,8 +1880,8 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
               </div>
             </>
           )}
-        </div>
+        </motion.div>
       )}
-    </>
+    </AnimatePresence>
   );
 }

@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import {
@@ -24,6 +25,8 @@ import {
   refreshSingleBusiness,
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
+import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
+import { suggestB2BSearchTerms, interpretB2BSearchIntent } from "@/lib/b2b-ai.functions";
 import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
 import { parseSmartCsv, parseSmartFile, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
 import { exportLeadsCsv } from "@/lib/discovery/export-leads";
@@ -120,6 +123,24 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     };
     hasGoogleKey?: boolean;
   } | null>(null);
+
+  // Evolução B2B: expansão progressiva + assistência de IA
+  const suggestTermsFn = useServerFn(suggestB2BSearchTerms);
+  const interpretIntentFn = useServerFn(interpretB2BSearchIntent);
+  const [progressive, setProgressive] = useState(false);
+  const progressiveCancelRef = useRef(false);
+  const [progressLog, setProgressLog] = useState<
+    { radiusKm: number; newLeads: number; duplicates: number; raw: number; cells: number; hasMore: boolean }[]
+  >([]);
+  const [aiBusy, setAiBusy] = useState<"" | "terms" | "intent">("");
+  const [aiTerms, setAiTerms] = useState<string[]>([]);
+  const [intentText, setIntentText] = useState("");
+  const [intentPreview, setIntentPreview] = useState<{
+    niches: string[]; terms: string[]; city: string | null; state: string | null;
+    radiusKm: number | null; contactPriority: string[]; qualityMin: number | null; notes: string;
+  } | null>(null);
+  const [mapProvider, setMapProvider] = useState<"osm" | "carto">("osm");
+  const [selectedMapLeadKey, setSelectedMapLeadKey] = useState<string | null>(null);
 
   const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
   const hydratedKeyRef = useRef<string | null>(null);
@@ -331,6 +352,123 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       setContinuing(false);
     }
   }
+
+  /** Expansão geográfica progressiva: laços de raio com deduplicação e limites configurados. */
+  async function runProgressiveExpansion() {
+    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
+    const center = shape?.type === "circle" ? shape.center : CITIES[city]!;
+    const refinements = Array.from(new Set([...(aiTerms.length ? aiTerms : terms), ...niche.split(",").map((s) => s.trim()).filter(Boolean)]));
+    const niches = [...refinements, ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)].filter(Boolean);
+    const startRadius = shape?.type === "circle" ? shape.radiusKm : radiusKm;
+    const radii = EXPANSION_SEQUENCE.filter((r) => r > Math.min(startRadius, 50));
+    if (!radii.length) { toast.info("A área atual já cobre a expansão máxima configurada (50 km)."); return; }
+
+    progressiveCancelRef.current = false;
+    setProgressive(true);
+    setProgressLog([]);
+    const seen = new Set(leads.map((l) => l.key));
+    let nextCursor = cursor;
+    let emptyPasses = 0;
+
+    try {
+      for (const radiusKmStep of radii) {
+        if (progressiveCancelRef.current) break;
+        setProgressLog((p) => [...p, { radiusKm: radiusKmStep, newLeads: 0, duplicates: 0, raw: 0, cells: 0, hasMore: false }]);
+        const r = await discoverArea({
+          data: {
+            niches,
+            expand,
+            area: { type: "circle" as const, center, radiusKm: radiusKmStep } as never,
+            enrich: false,
+            city,
+            cursor: nextCursor ? { pendingCells: nextCursor.pendingCells, completedCellIds: nextCursor.completedCellIds } : undefined,
+          },
+        });
+
+        let added = 0;
+        let duplicates = 0;
+        const fresh: MasterLead[] = [];
+        for (const l of (r.leads ?? []) as MasterLead[]) {
+          if (seen.has(l.key)) { duplicates++; continue; }
+          seen.add(l.key);
+          fresh.push(l);
+          added++;
+        }
+        if (fresh.length) setLeads((prev) => [...prev, ...fresh]);
+        nextCursor = r.cursor || null;
+        setCursor(nextCursor);
+        setSearchStats(r.stats);
+        emptyPasses = added === 0 ? emptyPasses + 1 : 0;
+        setProgressLog((p) => {
+          const copy = [...p];
+          const last = copy[copy.length - 1];
+          if (last) copy[copy.length - 1] = { ...last, newLeads: added, duplicates, raw: r.stats?.raw ?? 0, cells: r.stats?.cells ?? 0, hasMore: Boolean(r.cursor?.hasMore) };
+          return copy;
+        });
+        if (emptyPasses >= 2) break;
+      }
+      toast.success(`Expansão progressiva concluída. ${seen.size - leads.length} empresa(s) nova(s) adicionada(s).`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha na expansão progressiva da pesquisa.");
+    } finally {
+      setProgressive(false);
+      progressiveCancelRef.current = false;
+    }
+  }
+
+  async function runAiTermSuggestions() {
+    if (!niche.trim()) { toast.error("Informe um nicho antes de pedir sugestões"); return; }
+    setAiBusy("terms");
+    try {
+      const res = await suggestTermsFn({ data: { niche: niche.trim(), city, terms } });
+      if (res.error) { toast.error(res.error); return; }
+      setAiTerms(res.terms.filter((t) => !terms.includes(t)));
+      toast.success(`${res.terms.length} termo(s) sugeridos pela IA. Revise antes de usar.`);
+    } catch {
+      toast.error("Não foi possível sugerir termos agora.");
+    } finally {
+      setAiBusy("");
+    }
+  }
+
+  async function runIntentInterpretation() {
+    if (intentText.trim().length < 5) { toast.error("Descreva o que você procura para a IA interpretar"); return; }
+    setAiBusy("intent");
+    try {
+      const res = await interpretIntentFn({ data: { text: intentText.trim(), city } });
+      if (res.error) { toast.error(res.error); return; }
+      setIntentPreview({
+        niches: res.niches, terms: res.terms, city: res.city, state: res.state,
+        radiusKm: res.radiusKm, contactPriority: res.contactPriority, qualityMin: res.qualityMin, notes: res.notes,
+      });
+    } catch {
+      toast.error("Não foi possível interpretar a solicitação agora.");
+    } finally {
+      setAiBusy("");
+    }
+  }
+
+  function applyIntentPreview() {
+    if (!intentPreview) return;
+    if (intentPreview.niches.length) setNiche(intentPreview.niches.join(", "));
+    if (intentPreview.city && CITIES[intentPreview.city]) {
+      setCity(intentPreview.city);
+      setShape({ type: "circle", center: CITIES[intentPreview.city]!, radiusKm: intentPreview.radiusKm ?? radiusKm });
+    } else if (intentPreview.radiusKm) {
+      const currentCenter = shape?.type === "circle" ? shape.center : CITIES[city]!;
+      setShape({ type: "circle", center: currentCenter, radiusKm: intentPreview.radiusKm });
+      setRadiusKm(intentPreview.radiusKm);
+    }
+    if (intentPreview.state) setState(intentPreview.state);
+    if (intentPreview.terms.length) setAiTerms(intentPreview.terms);
+    setIntentPreview(null);
+    toast.success("Filtros interpretados aplicados. Revise antes de pesquisar.");
+  }
+
+  const mapLeads = useMemo(() => displayedLeads.filter((l) => l.lat != null && l.lng != null), [displayedLeads]);
+  const selectedMapIndex = mapLeads.findIndex((l) => l.key === selectedMapLeadKey);
+  const selectedMapLead = selectedMapIndex >= 0 ? mapLeads[selectedMapIndex]! : null;
 
   async function runMultiCity() {
     if (!multiCities.length) return toast.error("Adicione ao menos uma cidade");
@@ -615,7 +753,67 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <Activity className="mr-1.5 h-4 w-4" />
           Mapa de calor
         </Button>
+        <Button size="sm" variant="outline" onClick={() => void runProgressiveExpansion()} disabled={progressive || busy}>
+          {progressive ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Compass className="mr-1.5 h-4 w-4" />}
+          Pesquisa progressiva (até 50 km)
+        </Button>
+        {progressive && <Button size="sm" variant="destructive" onClick={() => { progressiveCancelRef.current = true; }}>Parar expansão</Button>}
       </div>
+
+      {/* Assistente de IA: interpreta intenção e sugere termos do mesmo segmento */}
+      <div className="rounded-xl border bg-card p-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-primary" /> Copiloto de pesquisa B2B</p>
+          <span className="text-[10px] text-muted-foreground">Usa a IA já integrada ao CRM · sem API paga adicional</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Input
+            className="min-w-[260px] flex-1 text-xs"
+            placeholder='Ex: "clínicas de estética e dermatologia de médio porte perto do centro, com telefone e site"'
+            value={intentText}
+            onChange={(e) => setIntentText(e.target.value)}
+            maxLength={1000}
+          />
+          <Button size="sm" variant="secondary" disabled={aiBusy !== ""} onClick={() => void runIntentInterpretation()}>
+            {aiBusy === "intent" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+            Interpretar com IA
+          </Button>
+        </div>
+        {intentPreview && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-2">
+            <p className="font-semibold">Prévia dos filtros interpretados — revise antes de pesquisar</p>
+            <div className="flex flex-wrap gap-1">
+              {intentPreview.niches.length ? intentPreview.niches.map((n) => <Badge key={n} variant="secondary">{n}</Badge>) : <span className="text-muted-foreground">Segmento: não identificado</span>}
+              {intentPreview.city && <Badge variant="outline">Cidade: {intentPreview.city}{intentPreview.state ? ` - ${intentPreview.state}` : ""}</Badge>}
+              {intentPreview.radiusKm && <Badge variant="outline">Raio: {intentPreview.radiusKm} km</Badge>}
+              {intentPreview.qualityMin !== null && <Badge variant="outline">Qualidade mín.: {intentPreview.qualityMin}</Badge>}
+              {intentPreview.contactPriority.map((c) => <Badge key={c} variant="outline">Contato: {c}</Badge>)}
+            </div>
+            {intentPreview.terms.length > 0 && <p className="text-[11px] text-muted-foreground">Termos: {intentPreview.terms.join(", ")}</p>}
+            {intentPreview.notes && <p className="text-[11px] text-muted-foreground">{intentPreview.notes}</p>}
+            <div className="flex gap-2">
+              <Button size="sm" onClick={applyIntentPreview}>Aplicar filtros</Button>
+              <Button size="sm" variant="ghost" onClick={() => setIntentPreview(null)}>Descartar</Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {progressLog.length > 0 && (
+        <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+          <p className="font-semibold flex items-center gap-1.5"><Compass className="h-3.5 w-3.5 text-primary" /> Progresso da expansão geográfica</p>
+          {progressLog.map((p, i) => (
+            <div key={i} className="flex flex-wrap gap-x-4 gap-y-1 rounded-md border px-2 py-1.5">
+              <span className="font-medium">{p.radiusKm} km</span>
+              <span>Novas: <b className="text-emerald-600">{p.newLeads}</b></span>
+              <span>Duplicadas: {p.duplicates}</span>
+              <span>Brutas: {p.raw}</span>
+              <span>Células: {p.cells}</span>
+              <span>Pendentes: {p.hasMore ? "sim" : "não"}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {showHeatMap && leads.length > 0 && (
         <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
@@ -650,8 +848,40 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                 setRadiusKm(Math.round(nextShape.radiusKm * 10) / 10);
               }
             }}
-            markers={leads.filter((l) => l.lat != null && l.lng != null).map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
+            markers={mapLeads.map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
+            onMarkerClick={(i) => setSelectedMapLeadKey(mapLeads[i]?.key ?? null)}
+            selectedMarker={selectedMapIndex >= 0 ? selectedMapIndex : null}
+            emptyMessage="Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas."
+            tileProvider={mapProvider}
+            onTileError={() => {
+              if (mapProvider === "carto") {
+                setMapProvider("osm");
+                toast.info("Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.");
+              }
+            }}
           />
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span>Mapa base: OpenStreetMap (sem chave).</span>
+            <Button size="sm" variant={mapProvider === "carto" ? "default" : "outline"} onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
+              title="Camada visual opcional do CARTO. Não exige conta nem chave para o mapa básico; se falhar, volta ao OpenStreetMap automaticamente.">
+              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Usar camada visual CARTO"}
+            </Button>
+          </div>
+          {selectedMapLead && (
+            <div className="rounded-xl border bg-card p-3 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold text-sm">{selectedMapLead.name}</p>
+                <Badge variant="secondary">Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100</Badge>
+              </div>
+              <p className="text-muted-foreground">{[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state].filter(Boolean).join(" · ") || "Endereço não informado"}</p>
+              <div className="flex flex-wrap gap-3">
+                <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {selectedMapLead.phones?.[0]?.national || "Sem telefone"}</span>
+                <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}</span>
+                {selectedMapLead.website && <a className="flex items-center gap-1 text-primary hover:underline" href={selectedMapLead.website} target="_blank" rel="noreferrer"><Globe className="h-3 w-3" /> Site oficial</a>}
+              </div>
+              <p className="text-[10px] text-muted-foreground">Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em {selectedMapLead.lastDiscoveredAt ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR") : "data não registrada"}</p>
+            </div>
+          )}
 
           <div className="space-y-3.5 bg-card p-4 rounded-xl border">
             <label className="block text-xs font-semibold text-foreground">
@@ -757,6 +987,29 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                 placeholder="Ex: pet shop, clínica, restaurante, oficina..."
               />
             </label>
+
+            <div className="space-y-1.5">
+              <Button size="sm" variant="outline" disabled={aiBusy !== ""} onClick={() => void runAiTermSuggestions()}>
+                {aiBusy === "terms" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+                Sugerir termos com IA
+              </Button>
+              {aiTerms.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {aiTerms.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
+                      title="Remover termo sugerido"
+                      onClick={() => setAiTerms((p) => p.filter((x) => x !== t))}
+                    >
+                      {t} <span className="hover:text-destructive">×</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="text-[10px] text-muted-foreground">Termos sugeridos são variações do mesmo segmento. Clique em um termo para removê-lo; eles entram na próxima pesquisa.</p>
+            </div>
 
             <label className="block text-xs font-semibold text-foreground">
               CNAE / Atividade econômica

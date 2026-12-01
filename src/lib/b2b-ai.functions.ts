@@ -23,6 +23,102 @@ const RESEARCH_SYSTEM = [
   "Responda em JSON válido com exatamente estes campos: nomeEmpresa, nomeFantasia, cnpj, site, emails, whatsapp, phones, socials, atividades, fonteDosDados.",
 ].join(" ");
 
+const TERMS_SYSTEM = [
+  "Você é o assistente de prospecção B2B da Alliar CRM.",
+  "Sua tarefa é expandir um segmento de mercado em termos de busca REALISTAS para encontrar empresas.",
+  "Retorne APENAS um array JSON de strings com até 12 termos: sinônimos, variações regionais e comerciais, especialidades e categorias relacionadas do MESMO segmento.",
+  "Inclua termos que as próprias empresas usam em seus sites para descrever seus serviços.",
+  "Nunca invente empresas, contatos ou dados. Não inclua termos de outros segmentos. Resposta sem texto adicional.",
+].join(" ");
+
+const INTENT_SYSTEM = [
+  "Você é o assistente de configuração de pesquisas B2B da Alliar CRM.",
+  "Interprete a descrição livre do usuário e preencha os filtros da pesquisa B2B.",
+  "Retorne APENAS um objeto JSON válido com as chaves: niches (array de strings), terms (array de strings), city (string ou null), state (sigla ou null), radiusKm (número ou null), contactPriority (array entre 'telefone','email','whatsapp','site'), qualityMin (número 0-100 ou null), notes (string).",
+  "Use null quando não houver informação suficiente. Não invente cidade, estado ou raio.",
+  "Resposta sem texto adicional.",
+].join(" ");
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    const parsed: unknown = JSON.parse(match[0]);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonStringArray(text: string): string[] {
+  const match = text.match(/\[[\s\S]*\]/);
+  if (!match) return [];
+  try {
+    const parsed: unknown = JSON.parse(match[0]);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 1).slice(0, 12);
+  } catch {
+    return [];
+  }
+}
+
+/** Sugere termos de busca relacionados ao segmento (IA existente do CRM, sem custo extra). */
+export const suggestB2BSearchTerms = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ niche: z.string().min(2).max(120), city: z.string().max(100).optional(), terms: z.array(z.string().max(120)).max(40).optional() }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const text = await runAi(TERMS_SYSTEM, [
+        {
+          role: "user",
+          content: `Segmento: ${data.niche}\nCidade: ${data.city ?? "não informada"}\nTermos já considerados: ${(data.terms ?? []).join(", ") || "nenhum"}`,
+        },
+      ]);
+      const terms = [...new Set([...parseJsonStringArray(text), ...(data.terms ?? [])])].slice(0, 20);
+      return { terms, error: null as string | null };
+    } catch (e) {
+      return { terms: [] as string[], error: e instanceof Error ? e.message : "Falha ao sugerir termos" };
+    }
+  });
+
+/** Interpreta uma descrição livre e devolve uma prévia dos filtros B2B para confirmação do usuário. */
+export const interpretB2BSearchIntent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ text: z.string().min(5).max(1000), city: z.string().max(100).optional() }).parse(input))
+  .handler(async ({ data }) => {
+    const empty = {
+      niches: [] as string[],
+      terms: [] as string[],
+      city: null as string | null,
+      state: null as string | null,
+      radiusKm: null as number | null,
+      contactPriority: [] as string[],
+      qualityMin: null as number | null,
+      notes: "",
+    };
+    try {
+      const text = await runAi(INTENT_SYSTEM, [{ role: "user", content: `Solicitação: ${data.text}\nCidade atual: ${data.city ?? "não informada"}` }]);
+      const obj = parseJsonObject(text);
+      if (!obj) return { ...empty, error: "Não foi possível interpretar a solicitação." };
+      const list = (key: string) => (Array.isArray(obj[key]) ? (obj[key] as unknown[]).filter((x): x is string => typeof x === "string").map((s) => s.trim()).filter(Boolean).slice(0, 8) : []);
+      return {
+        niches: list("niches"),
+        terms: list("terms"),
+        city: typeof obj["city"] === "string" && obj["city"].trim() ? obj["city"].trim() : null,
+        state: typeof obj["state"] === "string" && obj["state"].trim().length === 2 ? obj["state"].trim().toUpperCase() : null,
+        radiusKm: typeof obj["radiusKm"] === "number" && obj["radiusKm"] >= 1 && obj["radiusKm"] <= 50 ? obj["radiusKm"] : null,
+        contactPriority: list("contactPriority").filter((s) => ["telefone", "email", "whatsapp", "site"].includes(s)),
+        qualityMin: typeof obj["qualityMin"] === "number" && obj["qualityMin"] >= 0 && obj["qualityMin"] <= 100 ? obj["qualityMin"] : null,
+        notes: typeof obj["notes"] === "string" ? obj["notes"].slice(0, 300) : "",
+        error: null as string | null,
+      };
+    } catch (e) {
+      return { ...empty, error: e instanceof Error ? e.message : "Falha ao interpretar a solicitação" };
+    }
+  });
+
 /**
  * Pesquisa real de dados de uma empresa com IA (Copilot B2B):
  * - Reúne dados via getCompanyData (BrasilAPI + crawler profundo SSRF-safe).

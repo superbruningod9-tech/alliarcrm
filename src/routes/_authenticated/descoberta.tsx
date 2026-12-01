@@ -754,6 +754,56 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         sub="Busca síncrona real por cidade e nicho (OpenStreetMap, Nominatim, Receita Federal e Google Places)."
       />
 
+      {/* Mapa sempre visível para o vendedor, independentemente da aba ativa */}
+      <div className="rounded-xl border bg-card p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-primary" /> Mapa de prospecção · {mapLeads.length} empresa(s) com coordenadas</p>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span>Mapa base: OpenStreetMap (sem chave).</span>
+            <Button size="sm" variant={mapProvider === "carto" ? "default" : "outline"} onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
+              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap.">
+              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Camada visual CARTO (opcional)"}
+            </Button>
+          </div>
+        </div>
+        <AreaMap
+          center={shape?.type === "circle" ? shape.center : CITIES[city]!}
+          mode={mode}
+          shape={shape ?? { type: "circle", center: CITIES[city]!, radiusKm }}
+          onShape={(nextShape) => {
+            setShape(nextShape);
+            if (nextShape?.type === "circle") setRadiusKm(Math.round(nextShape.radiusKm * 10) / 10);
+          }}
+          markers={mapLeads.map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
+          onMarkerClick={(i) => setSelectedMapLeadKey(mapLeads[i]?.key ?? null)}
+          selectedMarker={selectedMapIndex >= 0 ? selectedMapIndex : null}
+          emptyMessage="Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas."
+          tileProvider={mapProvider}
+          onTileError={() => {
+            if (mapProvider === "carto") {
+              setMapProvider("osm");
+              toast.info("Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.");
+            }
+          }}
+          height={320}
+        />
+        {selectedMapLead && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold">{selectedMapLead.name}</p>
+              <Badge variant="secondary">Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100</Badge>
+            </div>
+            <p className="text-muted-foreground">{[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state].filter(Boolean).join(" · ") || "Endereço não informado"}</p>
+            <div className="flex flex-wrap gap-3">
+              <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {selectedMapLead.phones?.[0]?.national || "Sem telefone"}</span>
+              <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}</span>
+              {selectedMapLead.website && <a className="flex items-center gap-1 text-primary hover:underline" href={selectedMapLead.website} target="_blank" rel="noreferrer"><Globe className="h-3 w-3" /> Site oficial</a>}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em {selectedMapLead.lastDiscoveredAt ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR") : "data não registrada"}</p>
+          </div>
+        )}
+      </div>
+
       <div className="flex gap-2 flex-wrap">
         {([["map", "Por área no mapa", MapPin], ["bulk", "Lista em lote", ListPlus]] as const).map(([k, label, Icon]) => (
           <Button key={k} variant={tab === k ? "default" : "outline"} size="sm" onClick={() => setTab(k)}>
@@ -867,56 +917,6 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
           <p className="text-[10px] text-muted-foreground">Intensidade relativa à região mais densa. Use os filtros para refinar por nicho/categoria.</p>
         </div>
       )}
-
-      {/* Mapa sempre visível para o vendedor, independentemente da aba ativa */}
-      <div className="rounded-xl border bg-card p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-primary" /> Mapa de prospecção · {mapLeads.length} empresa(s) com coordenadas</p>
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span>Mapa base: OpenStreetMap (sem chave).</span>
-            <Button size="sm" variant={mapProvider === "carto" ? "default" : "outline"} onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
-              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap.">
-              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Camada visual CARTO (opcional)"}
-            </Button>
-          </div>
-        </div>
-        <AreaMap
-          center={shape?.type === "circle" ? shape.center : CITIES[city]!}
-          mode={mode}
-          shape={shape ?? { type: "circle", center: CITIES[city]!, radiusKm }}
-          onShape={(nextShape) => {
-            setShape(nextShape);
-            if (nextShape?.type === "circle") setRadiusKm(Math.round(nextShape.radiusKm * 10) / 10);
-          }}
-          markers={mapLeads.map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
-          onMarkerClick={(i) => setSelectedMapLeadKey(mapLeads[i]?.key ?? null)}
-          selectedMarker={selectedMapIndex >= 0 ? selectedMapIndex : null}
-          emptyMessage="Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas."
-          tileProvider={mapProvider}
-          onTileError={() => {
-            if (mapProvider === "carto") {
-              setMapProvider("osm");
-              toast.info("Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.");
-            }
-          }}
-          height={320}
-        />
-        {selectedMapLead && (
-          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-semibold">{selectedMapLead.name}</p>
-              <Badge variant="secondary">Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100</Badge>
-            </div>
-            <p className="text-muted-foreground">{[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state].filter(Boolean).join(" · ") || "Endereço não informado"}</p>
-            <div className="flex flex-wrap gap-3">
-              <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {selectedMapLead.phones?.[0]?.national || "Sem telefone"}</span>
-              <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}</span>
-              {selectedMapLead.website && <a className="flex items-center gap-1 text-primary hover:underline" href={selectedMapLead.website} target="_blank" rel="noreferrer"><Globe className="h-3 w-3" /> Site oficial</a>}
-            </div>
-            <p className="text-[10px] text-muted-foreground">Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em {selectedMapLead.lastDiscoveredAt ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR") : "data não registrada"}</p>
-          </div>
-        )}
-      </div>
 
       {tab === "map" ? (
         <div>

@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { runAi } from "./ai.server";
 import { getCompanyData } from "./b2b.server";
 import { enrichSingleLead } from "./discovery/enrichment";
+import { computeCommercialScore, type CommercialScore, type LeadForScoring } from "./discovery/commercial-score";
 import type { MasterLead } from "./discovery/types";
 
 const companyInput = z.object({
@@ -38,6 +39,14 @@ const INTENT_SYSTEM = [
   "Use null quando não houver informação suficiente. Não invente cidade, estado ou raio.",
   "Resposta sem texto adicional.",
 ].join(" ");
+
+interface B2BQualitativeInsights {
+  doresProvaveis: string[];
+  tecnologiasSugeridas: string[];
+  maturidade: string | null;
+  resumo: string;
+  fonteDosDados: string;
+}
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
   const match = text.match(/\{[\s\S]*\}/);
@@ -182,6 +191,14 @@ const B2B_QA_SYSTEM = [
   "Você é o Copiloto B2B da Alliar CRM, especialista em prospecção de empresas no Brasil.",
   "Responda em português do Brasil, de forma prática e objetiva, sobre: termos de busca para um segmento, bairros próximos ainda não pesquisados, como encontrar empresas semelhantes, como melhorar a qualidade dos leads e por que uma pesquisa encontrou poucas empresas.",
   "Use somente o contexto informado. Não invente empresas, contatos ou números. Se não souber, diga que não há informação suficiente.",
+].join(" ");
+
+const QUALITATIVE_SYSTEM = [
+  "Você é o analista de profundidade B2B da Alliar CRM.",
+  "Você recebe um bloco de contexto com dados REAIS coletados sobre uma empresa (site, CNPJ, redes, WhatsApp, telefonia, diagnosticos, sinais de mercado).",
+  "Nunca invente fatos. Com base APENAS nos dados reais fornecidos, identifique sinais qualitativos comuns no setor e na fase de crescimento da empresa.",
+  "Retorne APENAS um objeto JSON válido com exatamente estes campos: doresProvaveis (array de strings), tecnologiasSugeridas (array de strings), maturidade (string: 'iniciante' | 'crescimento' | 'maduro'), resumo (string curta com a leitura qualitativa), fonteDosDados (string).",
+  "Responda em português do Brasil. Resposta sem texto adicional.",
 ].join(" ");
 
 /** Sugere bairros reais da cidade para expandir a varredura (confirmação do usuário antes do uso). */
@@ -358,6 +375,8 @@ export const researchCompany = createServerFn({ method: "POST" })
 
     let answer: string | null = null;
     let error: string | null = null;
+    let insights: B2BQualitativeInsights | null = null;
+    let insightsError: string | null = null;
     try {
       const contextJson = JSON.stringify(findings);
       const aiResponse = await runAi(RESEARCH_SYSTEM, [
@@ -376,5 +395,91 @@ export const researchCompany = createServerFn({ method: "POST" })
       console.warn("[researchCompany] IA indisponível:", error);
     }
 
-    return { findings, answer, error };
+    // Deep enrichment (qualitativo): síntese IA sobre os dados REAIS coletados.
+    try {
+      const qualResponse = await runAi(QUALITATIVE_SYSTEM, [
+        { role: "user", content: JSON.stringify(findings) },
+      ]);
+      const qual = parseJsonObject(qualResponse);
+      if (qual) {
+        insights = {
+          doresProvaveis: Array.isArray(qual["doresProvaveis"])
+            ? ((qual["doresProvaveis"] as unknown[]) ?? []).filter((x): x is string => typeof x === "string")
+            : [],
+          tecnologiasSugeridas: Array.isArray(qual["tecnologiasSugeridas"])
+            ? ((qual["tecnologiasSugeridas"] as unknown[]) ?? []).filter((x): x is string => typeof x === "string")
+            : [],
+          maturidade: typeof qual["maturidade"] === "string" ? (qual["maturidade"] as string) : null,
+          resumo: typeof qual["resumo"] === "string" ? (qual["resumo"] as string).slice(0, 600) : "",
+          fonteDosDados: typeof qual["fonteDosDados"] === "string" ? (qual["fonteDosDados"] as string) : "coletado",
+        } as B2BQualitativeInsights;
+      }
+    } catch (e) {
+      insightsError = e instanceof Error ? e.message : "Falha ao gerar insights qualitativos";
+      console.warn("[researchCompany] Insights qualitativos indisponíveis:", insightsError);
+    }
+
+    return { findings, insights, answer, error, insightsError };
+  });
+
+/**
+ * Qualificação B2B de empresa/lead (fit × qualidade de dados × intenção) com
+ * recomendação de prospecção. Base determinística (computeCommercialScore) — os
+ * scores ausentes viram null e a recomendação nunca inventa sinais.
+ */
+export const qualifyB2BLead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ context: z.string().min(2).max(8000) }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const parsed = JSON.parse(data.context) as Record<string, unknown>;
+      const lead: LeadForScoring = {
+        ...(typeof parsed["name"] === "string" ? { name: parsed["name"] } : {}),
+        ...(typeof parsed["cnpj"] === "string" ? { cnpj: parsed["cnpj"] } : {}),
+        ...(typeof parsed["website"] === "string" ? { website: parsed["website"] } : {}),
+        ...(Array.isArray(parsed["phones"]) ? { phones: parsed["phones"] as LeadForScoring["phones"] } : {}),
+        ...(Array.isArray(parsed["emails"]) ? { emails: parsed["emails"] as LeadForScoring["emails"] } : {}),
+        ...(parsed["socials"] && typeof parsed["socials"] === "object"
+          ? { socials: parsed["socials"] as Record<string, string> }
+          : {}),
+        ...(parsed["completeness"] && typeof parsed["completeness"] === "object"
+          ? { completeness: parsed["completeness"] as LeadForScoring["completeness"] }
+          : {}),
+        ...(Array.isArray(parsed["triggers"]) ? { triggers: parsed["triggers"] as string[] } : {}),
+        ...(Array.isArray(parsed["serviceOpportunities"])
+          ? { serviceOpportunities: parsed["serviceOpportunities"] as string[] }
+          : {}),
+        ...(parsed["siteDiagnosis"] && typeof parsed["siteDiagnosis"] === "object"
+          ? { siteDiagnosis: parsed["siteDiagnosis"] as LeadForScoring["siteDiagnosis"] }
+          : {}),
+        ...(parsed["fiscal"] && typeof parsed["fiscal"] === "object"
+          ? { fiscal: parsed["fiscal"] as LeadForScoring["fiscal"] }
+          : {}),
+        ...(typeof parsed["lastEnrichedAt"] === "string" ? { lastEnrichedAt: parsed["lastEnrichedAt"] } : {}),
+      } as LeadForScoring;
+
+      const qualification: CommercialScore = computeCommercialScore(lead);
+      const fitScore = qualification.fit.score;
+      const intentScore = qualification.intent.score;
+
+      let recommendation = "";
+      if (fitScore === null) {
+        recommendation =
+          "Qualificação comercial indisponível: contexto de segmento/ICP insuficiente para avaliar fit.";
+      } else if ((fitScore ?? 0) >= 70 && (intentScore ?? 0) >= 40) {
+        recommendation = `Lead qualificado para prospecção prioritária (fit ${fitScore}/100, intenção ${intentScore}/100).`;
+      } else {
+        recommendation = `Lead com fit ${fitScore}/100 — registrar em prospecção conforme ICP (intenção ${intentScore ?? "n/a"}/100).`;
+      }
+
+      return { qualification, recommendation, error: null as string | null };
+    } catch (e) {
+      return {
+        qualification: null,
+        recommendation: "",
+        error: e instanceof Error ? e.message : "Falha ao qualificar lead B2B",
+      };
+    }
   });

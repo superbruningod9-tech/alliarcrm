@@ -46,7 +46,8 @@ export const B2B_SOURCE_CATALOG: readonly B2BSourceInfo[] = [
     kind: "free",
     requiresKey: false,
     enabledByDefault: true,
-    description: "Exploração profunda de site público: home, sitemap, links internos e páginas de contato.",
+    description:
+      "Exploração profunda de site público: home, sitemap, links internos e páginas de contato.",
     limits: "4 páginas / timeout de 7s por site em varreduras padrão.",
   },
   {
@@ -102,7 +103,10 @@ export function getDefaultB2BSources(): B2BSourceInfo[] {
 }
 
 /** Indicador de disponibilidade considerando chave configurada (backend) e padrão da fonte. */
-export function isB2BSourceAvailable(source: B2BSourceInfo | null | undefined, keyConfigured: boolean): boolean {
+export function isB2BSourceAvailable(
+  source: B2BSourceInfo | null | undefined,
+  keyConfigured: boolean,
+): boolean {
   if (!source) return false;
   // Fontes opcionais (pagas) exigem chave configurada; as gratuitas padrão exigem apenas disponibilidade.
   if (!source.enabledByDefault) return source.requiresKey && keyConfigured;

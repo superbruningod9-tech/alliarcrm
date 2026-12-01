@@ -293,13 +293,16 @@ ${context}`;
       }
 
       // 2. Pesquisa B2B com IA sobre a empresa selecionada (dados REAIS via pipeline)
-      const wantsResearch = RESEARCH_INTENT_RE.test(userText.toLowerCase()) && !SALES_INTENT_RE.test(userText.toLowerCase());
+      const wantsResearch =
+        RESEARCH_INTENT_RE.test(userText.toLowerCase()) && !SALES_INTENT_RE.test(userText.toLowerCase());
       if (wantsResearch) {
         const ctx = researchContext;
         if (ctx) {
           setLoading(true);
           try {
-            const res = await runResearch({ data: { tenantId: app.tenantId ?? "", company: { name: ctx.name, cnpj: ctx.cnpj }, question: userText } });
+            const res = await runResearch({
+              data: { tenantId: app.tenantId ?? "", company: { name: ctx.name, cnpj: ctx.cnpj }, question: userText },
+            });
             const answer = res.answer ?? null;
             const error = res.error ?? null;
             setMessages((prev) => [
@@ -309,7 +312,7 @@ ${context}`;
                 sender: "copilot",
                 text: error
                   ? `⚠️ A pesquisa de dados da empresa encontrou dificuldades.\n\n${error}\n\nTente novamente em instantes ou verifique os dados cadastrais da empresa.`
-                  : (answer ?? "Não foi possível concluir a pesquisa agora. Tente novamente em instantes."),
+                  : answer ?? "Não foi possível concluir a pesquisa agora. Tente novamente em instantes.",
                 timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
               },
             ]);
@@ -335,7 +338,7 @@ ${context}`;
           {
             id: `reply-${Date.now()}`,
             sender: "copilot",
-            text: "Para pesquisar os dados reais de uma empresa com o Copiloto, selecione uma empresa no funil (ou me informe nome/CNPJ) e depois pergunte, por exemplo: *\"Pesquise os dados desta empresa\"*.",
+            text: 'Para pesquisar os dados reais de uma empresa com o Copiloto, selecione uma empresa no funil (ou me informe nome/CNPJ) e depois pergunte, por exemplo: *"Pesquise os dados desta empresa"*.',
             timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
           },
         ]);

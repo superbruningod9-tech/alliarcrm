@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { B2B_SOURCE_CATALOG, getB2BSource, getB2BSourcesByKind, getDefaultB2BSources, isB2BSourceAvailable } from "../lib/b2b-sources";
+import {
+  B2B_SOURCE_CATALOG,
+  getB2BSource,
+  getB2BSourcesByKind,
+  getDefaultB2BSources,
+  isB2BSourceAvailable,
+} from "../lib/b2b-sources";
 
 describe("B2B source catalog", () => {
   it("mantém fontes gratuitas padrão para a pesquisa básica funcionar sem nenhuma credencial", () => {

@@ -33,19 +33,30 @@ const RESEARCH_SYSTEM = [
 export const researchCompany = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
-    z.object({
-      tenantId: z.string().uuid(),
-      company: companyInput,
-      question: z.string().max(1000).optional(),
-    }).parse(input)
+    z
+      .object({
+        tenantId: z.string().uuid(),
+        company: companyInput,
+        question: z.string().max(1000).optional(),
+      })
+      .parse(input),
   )
-  .handler(async ({ data }): Promise<{ findings: any; answer: string | null; error: string | null }> => {
+  .handler(async ({ data }) => {
     const company = data.company ?? {};
-    const domain = company.domain ? (/^https?:\/\//i.test(company.domain) ? company.domain : `https://${company.domain}`) : undefined;
+    const domain = company.domain
+      ? /^https?:\/\//i.test(company.domain)
+        ? company.domain
+        : `https://${company.domain}`
+      : undefined;
 
-    const companyData: any = await getCompanyData(company.cnpj, domain ?? undefined, company.name, company.city);
+    const companyData = await getCompanyData(
+      company.cnpj,
+      domain ?? undefined,
+      company.name,
+      company.city,
+    );
 
-    let enriched: any = null;
+    let enriched: MasterLead | null = null;
     if (company.cnpj || company.domain) {
       try {
         const lead = {
@@ -71,16 +82,27 @@ export const researchCompany = createServerFn({ method: "POST" })
     }
 
     const findings = {
-      companyName: enriched?.fiscal?.nomeFantasia || enriched?.fiscal?.razaoSocial || companyData?.fiscal?.nomeFantasia || companyData?.fiscal?.razaoSocial || company.name || "Não identificada",
+      companyName:
+        enriched?.fiscal?.nomeFantasia ||
+        enriched?.fiscal?.razaoSocial ||
+        companyData?.fiscal?.nomeFantasia ||
+        companyData?.fiscal?.razaoSocial ||
+        company.name ||
+        "Não identificada",
       cnpj: enriched?.cnpj || companyData?.fiscal?.cnpj || company.cnpj || null,
       website: enriched?.website || companyData?.website || domain || null,
-      phones: enriched?.phones?.length ? enriched.phones.map((p: any) => p?.e164 ?? p) : companyData?.phones || [],
-      whatsapp: enriched?.contactsDetailed?.whatsapp || enriched?.whatsapp || companyData?.whatsapp || null,
+      phones: enriched?.phones?.length
+        ? enriched.phones.map((p) => p.e164)
+        : companyData?.phones || [],
+      whatsapp: enriched?.contactChannels?.whatsapp || companyData?.whatsapp || null,
       email: enriched?.emails?.[0]?.value || enriched?.fiscal?.email || companyData?.email || null,
       socials: enriched?.socials || companyData?.socials || {},
       qsa: enriched?.fiscal?.socios || companyData?.qsa || null,
       site: enriched?.siteDiagnosis || companyData?.siteDiagnosis || null,
-      cnae: enriched?.fiscal?.cnaePrincipal?.description || companyData?.fiscal?.cnaePrincipal?.description || null,
+      cnae:
+        enriched?.fiscal?.cnaePrincipal?.description ||
+        companyData?.fiscal?.cnaePrincipal?.description ||
+        null,
       porte: enriched?.fiscal?.porte || companyData?.fiscal?.porte || null,
     };
 
@@ -91,7 +113,11 @@ export const researchCompany = createServerFn({ method: "POST" })
       const aiResponse = await runAi(RESEARCH_SYSTEM, [
         {
           role: "user",
-          content: `${contextJson}${data.question ? `\n\nPergunta do usuário: ${data.question}` : "\n\nResuma as informações encontradas para o usuário final."}`,
+          content: `${contextJson}${
+            data.question
+              ? `\n\nPergunta do usuário: ${data.question}`
+              : "\n\nResuma as informações encontradas para o usuário final."
+          }`,
         },
       ]);
       answer = aiResponse;

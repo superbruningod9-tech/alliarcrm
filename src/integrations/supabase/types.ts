@@ -649,18 +649,42 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string
+          bio: string
+          cover_gradient: string
+          cover_url: string
           display_name: string
           id: string
+          instagram: string
+          linkedin: string
+          phone: string
+          role_title: string
+          website: string
         }
         Insert: {
           avatar_url?: string
+          bio?: string
+          cover_gradient?: string
+          cover_url?: string
           display_name?: string
           id: string
+          instagram?: string
+          linkedin?: string
+          phone?: string
+          role_title?: string
+          website?: string
         }
         Update: {
           avatar_url?: string
+          bio?: string
+          cover_gradient?: string
+          cover_url?: string
           display_name?: string
           id?: string
+          instagram?: string
+          linkedin?: string
+          phone?: string
+          role_title?: string
+          website?: string
         }
         Relationships: []
       }

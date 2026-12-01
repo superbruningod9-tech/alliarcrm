@@ -293,7 +293,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   }, [leads, enterpriseFilter, updateFilter, sortMode, contactFilter]);
 
   async function runArea(isContinue = false) {
-    if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
+    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
     const area = shape ?? { type: "circle" as const, center: CITIES[city]!, radiusKm };
 
     if (isContinue) {
@@ -483,8 +483,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const selectedMapLead = selectedMapIndex >= 0 ? mapLeads[selectedMapIndex]! : null;
 
   async function runMultiCity() {
-    if (!multiCities.length) return toast.error("Adicione ao menos uma cidade");
-    if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
+    if (!multiCities.length) { toast.error("Adicione ao menos uma cidade"); return; }
+    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
     setBusy(true);
     setNote(null);
     try {
@@ -510,7 +510,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     }
   }
   async function runBulk() {
-    if (!bulk.trim()) return toast.error("Cole ao menos uma linha");
+    if (!bulk.trim()) { toast.error("Cole ao menos uma linha"); return; }
     setBusy(true);
     setNote(null);
     try {
@@ -527,6 +527,11 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   }
 
   const chosen = leads.filter((l) => sel.has(l.key));
+
+  const crmCnpjs = useMemo(
+    () => new Set(app.leads.map((l) => (l.cnpj ?? "").replace(/\D/g, "")).filter((c) => c.length === 14)),
+    [app.leads],
+  );
 
   /** Enriquecimento estruturado em lote de empresas (todas as encontradas ou selecionadas) */
   async function runBatchEnrich(onlySelected = true) {
@@ -586,7 +591,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
   /** Atualização Inteligente da Pesquisa (Completa ou Somente Dados) */
   async function handleUpdateSearch(updateMode: "data_only" | "full_discovery") {
-    if (!leads.length) return toast.info("Execute uma pesquisa antes de atualizar");
+    if (!leads.length) { toast.info("Execute uma pesquisa antes de atualizar"); return; }
     setUpdatingSearch(true);
     toast.info(
       updateMode === "full_discovery"
@@ -1747,6 +1752,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               const mainPhone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
               const phoneDigits = (mainPhone?.e164 || "").replace(/\D/g, "");
               const isSelected = sel.has(l.key);
+              const leadCnpj = (l.cnpj ?? l.fiscal?.cnpj ?? "").replace(/\D/g, "");
+              const alreadyInCrm = leadCnpj.length === 14 && crmCnpjs.has(leadCnpj);
+              const multiSource = (l.sources ?? []).length > 1;
+              const needsEnrichment = (l.completeness?.overallScore ?? 100) < 60;
 
               return (
                 <div
@@ -1817,6 +1826,24 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                             {l.updateStatus === "desatualizada" && (
                               <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1">
                                 <Clock className="h-2.5 w-2.5" /> Desatualizada
+                              </span>
+                            )}
+                            {multiSource && (
+                              <span
+                                className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 flex items-center gap-1"
+                                title={`Encontrada novamente por outra fonte: ${(l.sources ?? []).join(", ")}`}
+                              >
+                                <Layers className="h-2.5 w-2.5" /> 2+ fontes
+                              </span>
+                            )}
+                            {alreadyInCrm && (
+                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center gap-1" title="CNPJ já cadastrado no funil do CRM">
+                                <UserCheck className="h-2.5 w-2.5" /> Já no CRM
+                              </span>
+                            )}
+                            {needsEnrichment && (
+                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-300 dark:border-orange-800 flex items-center gap-1" title="Ficha incompleta: selecione e use o enriquecimento">
+                                <AlertCircle className="h-2.5 w-2.5" /> Enriquecer
                               </span>
                             )}
                             {l.completeness && (
@@ -2141,19 +2168,18 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       </div>
 
                       {/* Alerta de Divergências / Conflitos */}
-                      {l.conflicts && l.conflicts.length > 0 && (
+                      {l.conflicts && Object.values(l.conflicts).length > 0 && (
                         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200 space-y-1.5">
                           <div className="font-bold flex items-center gap-1.5 text-amber-900 dark:text-amber-300">
                             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                             <span>Divergência detectada com dados existentes:</span>
                           </div>
                           <div className="space-y-1 text-[11px]">
-                            {l.conflicts.map((c, i) => (
+                            {Object.values(l.conflicts).map((c, i) => (
                               <div key={i} className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]">
                                 <div className="font-semibold text-foreground">Campo: {c.field}</div>
                                 <div className="text-muted-foreground">Valor mantido: <strong className="text-foreground">{String(c.currentValue)}</strong></div>
                                 <div className="text-muted-foreground">Valor novo descartado ({c.incomingSource}): <s>{String(c.incomingValue)}</s></div>
-                                {c.reason && <div className="text-amber-700 dark:text-amber-300 italic">{c.reason}</div>}
                               </div>
                             ))}
                           </div>
@@ -2173,19 +2199,19 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                           <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Identificação:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.identification.status} ({l.completeness.sections.identification.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).identification.status} ({(l.completeness.sections ?? l.completeness).identification.score}%)</span>
                             </div>
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Cadastro Fiscal:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.fiscal.status} ({l.completeness.sections.fiscal.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).fiscal.status} ({(l.completeness.sections ?? l.completeness).fiscal.score}%)</span>
                             </div>
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Contatos:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.contact.status} ({l.completeness.sections.contact.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).contact.status} ({(l.completeness.sections ?? l.completeness).contact.score}%)</span>
                             </div>
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Presença Digital:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.digital.status} ({l.completeness.sections.digital.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).digital.status} ({(l.completeness.sections ?? l.completeness).digital.score}%)</span>
                             </div>
                           </div>
                           {l.completeness.missingFields.length > 0 && (

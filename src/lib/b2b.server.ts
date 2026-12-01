@@ -162,7 +162,7 @@ export async function getCompanyData(cnpj?: string, domain?: string, name?: stri
   if (!targetUrl && name && city) {
     try {
       const { searchNominatim } = await import("./discovery/osm");
-      const nom = await searchNominatim(name, city, 2);
+      const nom = await searchNominatim(name, city, undefined, 2);
       if (nom[0]?.website) targetUrl = nom[0].website;
       if (nom[0]?.phones?.length) phones.push(...nom[0].phones);
     } catch {}

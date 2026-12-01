@@ -621,6 +621,7 @@ export const discoverMultiArea = createServerFn({ method: "POST" })
   });
 export const discoverBulk = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ text: z.string().max(60_000), city: z.string().optional() }).parse(input))
   .handler(async ({ data }): Promise<{ leads: MasterLead[]; pendingNames: string[]; error: string | null }> => {
     const entries = parseBulkList(data.text, 60);
     const recs: RawRecord[] = [];
@@ -647,7 +648,7 @@ export const discoverBulk = createServerFn({ method: "POST" })
         } else {
           // Busca síncrona direta do nome em vez de aguardar worker offline
           try {
-            const nom = await searchNominatim(e.raw, data.city, 3);
+            const nom = await searchNominatim(e.raw, data.city, undefined, 3);
             if (nom.length > 0) recs.push(...nom);
             else pendingNames.push(e.raw);
           } catch {

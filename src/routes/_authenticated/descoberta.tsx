@@ -99,7 +99,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [enterpriseFilter, setEnterpriseFilter] = useState<
     "todas" | "redes" | "independentes" | "matrizes" | "filiais" | "grandes" | "pmes"
   >("todas");
-  const [contactFilter, setContactFilter] = useState<"todos" | "com_whatsapp" | "com_email" | "com_site" | "com_cnpj" | "com_telefone">("todos");
+  const [contactFilter, setContactFilter] = useState<"todos" | "com_whatsapp" | "com_email" | "com_site" | "com_cnpj" | "com_telefone" | "analisadas" | "melhor_qualidade">("todos");
   const [sortMode, setSortMode] = useState<SortMode>("recomendada");
   const [relatedCategories, setRelatedCategories] = useState<string[]>([]);
   const [cnaes, setCnaes] = useState<string[]>([]);
@@ -284,7 +284,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     else if (contactFilter === "com_site") filtered = filtered.filter((l) => !!l.website);
     else if (contactFilter === "com_cnpj") filtered = filtered.filter((l) => !!l.cnpj || !!l.fiscal?.cnpj);
     else if (contactFilter === "com_telefone") filtered = filtered.filter((l) => (l.phones ?? []).length > 0);
+    else if (contactFilter === "analisadas") filtered = filtered.filter((l) => Boolean(l.siteDiagnosis?.hasSite));
+    else if (contactFilter === "melhor_qualidade") filtered = [...filtered].sort((a, b) => (b.completeness?.overallScore ?? 0) - (a.completeness?.overallScore ?? 0));
 
+    if (contactFilter === "melhor_qualidade") return filtered;
     return sortLeads(filtered, sortMode);
   }, [leads, enterpriseFilter, updateFilter, sortMode, contactFilter]);
 
@@ -302,7 +305,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     try {
       const r = await discoverArea({
         data: {
-          niches: [...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)].filter(Boolean),
+          niches: [...new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...aiTerms, ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])].filter(Boolean).slice(0, 8),
           expand,
           area: area as never,
           enrich: false,
@@ -1585,7 +1588,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
 
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="text-xs font-semibold text-muted-foreground mr-1">Contato/dados:</span>
-              {(["todos", "com_whatsapp", "com_email", "com_site", "com_cnpj", "com_telefone"] as const).map((f) => (
+              {(["todos", "com_whatsapp", "com_email", "com_site", "com_cnpj", "com_telefone", "analisadas", "melhor_qualidade"] as const).map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -1596,7 +1599,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                       : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                 >
-                  {f === "todos" ? "Todos" : f === "com_whatsapp" ? "Com WhatsApp" : f === "com_email" ? "Com e-mail" : f === "com_site" ? "Com site" : f === "com_cnpj" ? "Com CNPJ" : "Com telefone"}
+                  {f === "todos" ? "Todos" : f === "com_whatsapp" ? "Com WhatsApp" : f === "com_email" ? "Com e-mail" : f === "com_site" ? "Com site" : f === "com_cnpj" ? "Com CNPJ" : f === "com_telefone" ? "Com telefone" : f === "analisadas" ? "Analisadas" : "Melhor qualidade"}
                 </button>
               ))}
             </div>

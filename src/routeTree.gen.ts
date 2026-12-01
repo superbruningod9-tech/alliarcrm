@@ -53,6 +53,7 @@ import { Route as ApiPublicB2bEnrichRouteImport } from './routes/api/public/b2b/
 import { Route as ApiPublicB2bJobsRouteImport } from './routes/api/public/b2b/jobs'
 import { Route as ApiPublicB2bMetricsRouteImport } from './routes/api/public/b2b/metrics'
 import { Route as ApiPublicWebhooksMetaAdsRouteImport } from './routes/api/public/webhooks/meta-ads'
+import { Route as ApiPublicWebhooksMetaMessagesRouteImport } from './routes/api/public/webhooks/meta-messages'
 import { Route as ApiPublicWebhooksPaymentRouteImport } from './routes/api/public/webhooks/payment'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
 
@@ -280,6 +281,12 @@ const ApiPublicWebhooksMetaAdsRoute =
     path: '/api/public/webhooks/meta-ads',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksMetaMessagesRoute =
+  ApiPublicWebhooksMetaMessagesRouteImport.update({
+    id: '/api/public/webhooks/meta-messages',
+    path: '/api/public/webhooks/meta-messages',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWebhooksPaymentRoute =
   ApiPublicWebhooksPaymentRouteImport.update({
     id: '/api/public/webhooks/payment',
@@ -337,6 +344,7 @@ export interface FileRoutesByFullPath {
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
+  '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
 }
@@ -384,6 +392,7 @@ export interface FileRoutesByTo {
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
+  '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
 }
@@ -433,6 +442,7 @@ export interface FileRoutesById {
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
+  '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
 }
@@ -482,6 +492,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
     | '/api/public/webhooks/meta-ads'
+    | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
     | '/api/public/whatsapp/webhook'
   fileRoutesByTo: FileRoutesByTo
@@ -529,6 +540,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
     | '/api/public/webhooks/meta-ads'
+    | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
     | '/api/public/whatsapp/webhook'
   id:
@@ -577,6 +589,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
     | '/api/public/webhooks/meta-ads'
+    | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
     | '/api/public/whatsapp/webhook'
   fileRoutesById: FileRoutesById
@@ -603,6 +616,7 @@ export interface RootRouteChildren {
   ApiPublicB2bJobsRoute: typeof ApiPublicB2bJobsRoute
   ApiPublicB2bMetricsRoute: typeof ApiPublicB2bMetricsRoute
   ApiPublicWebhooksMetaAdsRoute: typeof ApiPublicWebhooksMetaAdsRoute
+  ApiPublicWebhooksMetaMessagesRoute: typeof ApiPublicWebhooksMetaMessagesRoute
   ApiPublicWebhooksPaymentRoute: typeof ApiPublicWebhooksPaymentRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
 }
@@ -917,6 +931,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksMetaAdsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/webhooks/meta-messages': {
+      id: '/api/public/webhooks/meta-messages'
+      path: '/api/public/webhooks/meta-messages'
+      fullPath: '/api/public/webhooks/meta-messages'
+      preLoaderRoute: typeof ApiPublicWebhooksMetaMessagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/payment': {
       id: '/api/public/webhooks/payment'
       path: '/api/public/webhooks/payment'
@@ -1011,6 +1032,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicB2bJobsRoute: ApiPublicB2bJobsRoute,
   ApiPublicB2bMetricsRoute: ApiPublicB2bMetricsRoute,
   ApiPublicWebhooksMetaAdsRoute: ApiPublicWebhooksMetaAdsRoute,
+  ApiPublicWebhooksMetaMessagesRoute: ApiPublicWebhooksMetaMessagesRoute,
   ApiPublicWebhooksPaymentRoute: ApiPublicWebhooksPaymentRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
 }

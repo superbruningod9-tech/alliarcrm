@@ -39,12 +39,18 @@ export function useAudioPipeline(): AudioPipeline {
   const startCapture = async (deviceId?: string) => {
     try {
       const constraints: MediaStreamConstraints = {
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          deviceId: deviceId ? { exact: deviceId } : undefined,
-        },
+        audio: deviceId
+          ? {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              deviceId: { exact: deviceId },
+            }
+          : {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
         video: false,
       };
       const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);

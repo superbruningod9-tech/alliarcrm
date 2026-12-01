@@ -11,8 +11,10 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import "../styles/highcontrast.css";
-import "../styles/premium.css"; // keep for fallback
+// Fase 0 (auditoria): highcontrast.css e premium.css NÃO são importados aqui.
+// Ambos redefinem :root { --color-primary: #0066CC } e body { font-family: Inter },
+// sobrescrevendo a identidade oficial (bege/terracota/Geist) e o dark mode.
+// Os arquivos permanecem no disco; reative apenas se migrar os tokens corretamente.
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "../lib/auth";
 

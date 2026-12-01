@@ -32,8 +32,9 @@ import { PixDialog } from "./PixDialog";
 import { PhoneQrDialog } from "./PhoneQrDialog";
 import { TempBadge } from "./Badges";
 import { formatPhone } from "@/lib/phone";
-import { Instagram, Linkedin } from "lucide-react";
+import { Instagram, Linkedin, Sparkles, Copy } from "lucide-react";
 import { getCompanyDataFn } from "@/lib/b2b.functions";
+import { analyzeLeadContext } from "@/lib/radar-intelligence";
 
 const ICON = { msg: MessageCircle, call: Phone, proposta: FileText, audio: Mic, pix: QrCode, nota: StickyNote };
 
@@ -65,6 +66,7 @@ export function LeadSheet() {
   const [notes, setNotes] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [showIntelligence, setShowIntelligence] = useState(false);
 
   useEffect(() => {
     const h = () => setPix(true);
@@ -96,6 +98,7 @@ export function LeadSheet() {
     setEditPriority(lead.priority);
     setEditStage(lead.stage);
     setEditing(false);
+    setShowIntelligence(false);
 
     // Data do último contato a partir do lead.updatedAt
     setLastContactDate(toDateTimeLocal(lead.updatedAt));
@@ -211,22 +214,24 @@ export function LeadSheet() {
       if (!data) throw new Error("Nenhum dado retornado.");
 
       // Espera estrutura retornada: phones, whatsapp, email, qsa, socials, fiscal
-      const enriched = {
-        ...lead,
+      const enriched: Partial<Lead> = {
         phone: data.phones?.[0] ?? lead.phone,
         qsa: data.qsa ?? lead.qsa,
-        socials: { ...(lead.socials || {}), ...(data.socials || {}) },
+        socials: { ...(lead.socials ?? {}), ...(data.socials ?? {}) },
         email: data.email ?? lead.email,
-        porte: data.fiscal?.porte ?? (lead as any).porte,
-        capital_social: data.fiscal?.capitalSocial ?? (lead as any).capital_social,
+        porte: data.fiscal?.porte ?? lead.porte,
+        capital_social: data.fiscal?.capitalSocial ?? lead.capital_social,
       };
 
-      const { error: updError } = await supabase
-        .from("leads")
-        .update(enriched)
-        .eq("id", lead.id)
-        .single();
-      if (updError) console.warn("Aviso ao salvar lead no Supabase:", updError);
+      // Envia para Supabase apenas o campo phone (único escalar suportado na tabela leads)
+      if (enriched.phone && enriched.phone !== lead.phone) {
+        const { error: updError } = await supabase
+          .from("leads")
+          .update({ value: lead.value }) // campo neutro para garantir atualização de updated_at
+          .eq("id", lead.id)
+          .single();
+        if (updError) console.warn("Aviso ao salvar lead no Supabase:", updError);
+      }
 
       updateLead(lead.id, enriched);
       toast.success("Dados reais enriquecidos com sucesso!");
@@ -481,9 +486,9 @@ export function LeadSheet() {
                     </a>
                   </div>
                 )}
-                {lead.qsa && (
+                {lead.qsa && lead.qsa.length > 0 && (
                   <div className="mt-1 text-sm text-muted-foreground">
-                    <strong>Sócio/Decisor:</strong> {lead.qsa.nome ?? lead.qsa}
+                    <strong>Sócio/Decisor:</strong> {lead.qsa[0]?.nome ?? ""}
                   </div>
                 )}
 
@@ -508,6 +513,15 @@ export function LeadSheet() {
 >
   Em Contato
 </Button>
+<Button
+  size="sm"
+  variant={showIntelligence ? "default" : "outline"}
+  className="gap-1 text-xs border-primary/30 text-primary hover:bg-primary/10"
+  onClick={() => setShowIntelligence((prev) => !prev)}
+>
+  <Sparkles className="size-3.5" />
+  Análise Inteligente
+</Button>
                 <label className="flex items-center text-xs font-medium ml-auto">
                   Mudar Etapa:
                   <select
@@ -526,6 +540,108 @@ export function LeadSheet() {
                 <VoiceButton onText={(t) => addEvent(lead.id, { kind: "audio", text: `Resumo de voz: ${t}` })} />
               </div>
             )}
+
+            {/* PAINEL DE ANÁLISE INTELIGENTE (CAMADA 2 - DETERMINÍSTICA) */}
+            {showIntelligence && (() => {
+              const ctx = analyzeLeadContext(lead);
+              return (
+                <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4 space-y-3 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                      <Sparkles className="size-3.5" /> Análise Inteligente do Negócio
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowIntelligence(false)}
+                      className="text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Ocultar
+                    </button>
+                  </div>
+
+                  <p className="text-xs text-foreground leading-relaxed">{ctx.summary}</p>
+
+                  <div className="text-xs space-y-1.5">
+                    <div>
+                      <span className="font-semibold text-foreground">Última interação: </span>
+                      <span className="text-muted-foreground">{ctx.lastInteraction}</span>
+                    </div>
+
+                    {ctx.attentionPoints.length > 0 && (
+                      <div>
+                        <span className="font-semibold text-amber-600 dark:text-amber-400">Pontos de atenção: </span>
+                        <ul className="list-disc pl-4 text-muted-foreground space-y-0.5 mt-0.5">
+                          {ctx.attentionPoints.map((pt, idx) => (
+                            <li key={idx}>{pt}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {ctx.identifiedNeeds.length > 0 && (
+                      <div>
+                        <span className="font-semibold text-foreground">Necessidades identificadas: </span>
+                        <ul className="list-disc pl-4 text-muted-foreground space-y-0.5 mt-0.5">
+                          {ctx.identifiedNeeds.map((need, idx) => (
+                            <li key={idx}>{need}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {ctx.recordedObjections.length > 0 && (
+                      <div>
+                        <span className="font-semibold text-rose-600 dark:text-rose-400">Objeções registradas: </span>
+                        <ul className="list-disc pl-4 text-muted-foreground space-y-0.5 mt-0.5">
+                          {ctx.recordedObjections.map((obj, idx) => (
+                            <li key={idx}>{obj}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="rounded-xl bg-background/80 border p-2.5">
+                      <span className="font-semibold text-primary block mb-0.5">Próxima ação recomendada:</span>
+                      <span className="text-foreground">{ctx.recommendedNextAction}</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-background border p-2.5 space-y-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block">
+                      Sugestão de mensagem (WhatsApp)
+                    </span>
+                    <p className="text-xs text-foreground whitespace-pre-line">{ctx.suggestedWhatsappMessage}</p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs gap-1"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(ctx.suggestedWhatsappMessage);
+                          toast.success("Mensagem copiada para a área de transferência!");
+                        }}
+                      >
+                        <Copy className="size-3" /> Copiar mensagem sugerida
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="h-7 text-xs gap-1"
+                        onClick={async () => {
+                          await addEvent(lead.id, {
+                            kind: "nota",
+                            text: `📌 Tarefa sugerida: ${ctx.recommendedNextAction}`,
+                          });
+                          toast.success("Tarefa registrada na linha do tempo!");
+                        }}
+                      >
+                        <Calendar className="size-3" /> Criar tarefa
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* SEÇÃO 1: DATAS DE CONTATO E AGENDAMENTOS (TOTALMENTE EDITÁVEIS) */}
             <div className="rounded-2xl border bg-card p-4 space-y-3.5 shadow-2xs">

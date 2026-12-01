@@ -61,7 +61,7 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
     for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + size.h) / TILE); ty++) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
-      tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: `https://tile.openstreetmap.org/${view.z}/${wx}/${ty}.png` });
+      tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: `https://${["a","b","c","d"][Math.abs(tx+ty)%4]}.basemaps.cartocdn.com/rastertiles/voyager/${view.z}/${wx}/${ty}.png` });
     }
 
   const onDown = (e: React.PointerEvent) => {
@@ -95,7 +95,7 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
 
   return (
     <div className="space-y-2">
-      <div ref={ref} className="relative overflow-hidden rounded-xl border border-border bg-muted select-none touch-none"
+      <div ref={ref} className="relative overflow-hidden rounded-2xl border border-border bg-muted select-none touch-none shadow-md"
         style={{ height, cursor: mode === "pan" ? "grab" : "crosshair" }}
         onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp}
         onWheel={(e) => setView((v) => ({ ...v, z: Math.min(18, Math.max(4, v.z + (e.deltaY < 0 ? 1 : -1))) }))}>
@@ -111,7 +111,7 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
           {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={4} fill="#fff" stroke="#6366f1" strokeWidth={2} />)}
           {markers.map((m, i) => { const p = toScreen(m); return <circle key={i} cx={p.x} cy={p.y} r={5} fill="#10b981" stroke="#fff" strokeWidth={1.5}><title>{m.label}</title></circle>; })}
         </svg>
-        <div className="absolute bottom-1 right-1 rounded bg-background/80 px-1.5 py-0.5 text-[10px] text-muted-foreground">© OpenStreetMap</div>
+        <div className="absolute bottom-1 right-1 rounded bg-background/80 px-1.5 py-0.5 text-[10px] text-muted-foreground">© OpenStreetMap © CARTO</div>
         <div className="absolute top-2 right-2 flex flex-col gap-1">
           <button type="button" className="h-7 w-7 rounded bg-background/90 shadow text-sm" onPointerDown={(e) => e.stopPropagation()} onClick={() => setView((v) => ({ ...v, z: Math.min(18, v.z + 1) }))}>+</button>
           <button type="button" className="h-7 w-7 rounded bg-background/90 shadow text-sm" onPointerDown={(e) => e.stopPropagation()} onClick={() => setView((v) => ({ ...v, z: Math.max(4, v.z - 1) }))}>−</button>

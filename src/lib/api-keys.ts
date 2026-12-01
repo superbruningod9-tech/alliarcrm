@@ -10,6 +10,7 @@ export interface UserApiKeys {
   geminiKey?: string;
   openaiKey?: string;
   groqKey?: string;
+  anthropicKey?: string;
 
   // WhatsApp & Mensageria
   whatsappApiUrl?: string;
@@ -56,6 +57,15 @@ export const API_RECOMMENDATIONS: ApiProviderRecommendation[] = [
     url: "https://console.groq.com/keys",
     freeTier: "Camada gratuita generosa com limites altos por minuto",
   },
+  {
+    id: "anthropicKey",
+    category: "ai",
+    name: "Anthropic Claude",
+    badge: "Recomendado",
+    description: "Claude 3.5 Sonnet com alta qualidade comercial e raciocínio profundo.",
+    url: "https://console.anthropic.com/settings/keys",
+    freeTier: "Créditos iniciais de teste (pay-as-you-go após o crédito)",
+  },
 
   // B2B
   {
@@ -87,20 +97,12 @@ export const API_RECOMMENDATIONS: ApiProviderRecommendation[] = [
   },
 ];
 
-const STORAGE_PREFIX = "alliar:byok_keys:";
-
 /**
  * Carrega as chaves salvas do usuário / empresa
  */
 export async function loadUserApiKeys(userId: string, tenantId?: string): Promise<UserApiKeys> {
   const defaults: UserApiKeys = {};
   if (!userId) return defaults;
-
-  // 1. Tenta carregar do localStorage do usuário para resposta instantânea
-  try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${userId}`);
-    if (raw) Object.assign(defaults, JSON.parse(raw));
-  } catch {}
 
   // 2. Sincroniza com o Supabase (tabela b2b_connections) se disponível
   try {
@@ -116,6 +118,7 @@ export async function loadUserApiKeys(userId: string, tenantId?: string): Promis
         if (row.provider === "gemini") defaults.geminiKey = row.key_ciphertext;
         if (row.provider === "openai") defaults.openaiKey = row.key_ciphertext;
         if (row.provider === "groq") defaults.groqKey = row.key_ciphertext;
+        if (row.provider === "anthropic") defaults.anthropicKey = row.key_ciphertext;
         if (row.provider === "whatsapp_api") defaults.whatsappApiKey = row.key_ciphertext;
       }
     }
@@ -134,13 +137,8 @@ export async function saveUserApiKeys(
 ): Promise<UserApiKeys> {
   if (!userId) throw new Error("Usuário não autenticado");
 
-  // Salva no localStorage local
   const current = await loadUserApiKeys(userId, tenantId);
   const updated: UserApiKeys = { ...current, ...keys };
-
-  try {
-    localStorage.setItem(`${STORAGE_PREFIX}${userId}`, JSON.stringify(updated));
-  } catch {}
 
   // Salva no banco de dados Supabase para persistência definitiva entre computadores e logins
   if (tenantId) {
@@ -150,6 +148,7 @@ export async function saveUserApiKeys(
       { provider: "gemini", key: keys.geminiKey },
       { provider: "openai", key: keys.openaiKey },
       { provider: "groq", key: keys.groqKey },
+      { provider: "anthropic", key: keys.anthropicKey },
       { provider: "whatsapp_api", key: keys.whatsappApiKey },
     ];
 

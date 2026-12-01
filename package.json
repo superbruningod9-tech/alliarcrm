@@ -10,13 +10,15 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run lint && npm run format && npm run check:types",
+    "test:related": "vitest related --run",
+    "type-check": "tsc --noEmit",
+    "check": "npm run lint && npm run format:check && npm run type-check",
     "check:types": "npm run type-check",
     "check:lint": "npm run lint",
-    "check:build": "npm run build",
-    "test:related": "npm run test:related"
+    "check:build": "npm run build"
   },
   "overrides": {
     "rolldown": "1.2.1"

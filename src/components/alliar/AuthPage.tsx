@@ -16,6 +16,8 @@ import {
   Zap,
   Users,
   Compass,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 function formatAuthError(err: unknown): string {
@@ -49,6 +51,7 @@ export function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (ready && user) void nav({ to: '/dashboard', replace: true });
@@ -307,15 +310,27 @@ export function AuthPage() {
                       </button>
                     )}
                   </div>
-                  <Input
-                    name="password"
-                    type="password"
-                    minLength={8}
-                    required
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    placeholder="Mínimo 8 caracteres"
-                    className="rounded-xl h-11 bg-black/40 border-white/20 text-white placeholder:text-zinc-500 focus:border-sky-400 focus:ring-sky-400/20 text-sm"
-                  />
+                  <div className="relative">
+                    <Input
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      minLength={8}
+                      required
+                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                      placeholder="Mínimo 8 caracteres"
+                      className="rounded-xl h-11 bg-black/40 border-white/20 text-white placeholder:text-zinc-500 focus:border-sky-400 focus:ring-sky-400/20 text-sm pr-11"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 grid size-8 place-items-center rounded-lg text-zinc-400 hover:text-sky-300 hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/40"
+                      title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                  </div>
                 </div>
               )}
 

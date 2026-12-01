@@ -1,29 +1,28 @@
 // src/middleware/webhookSecurity.ts
-// Middleware utilities for securing public webhook endpoints.
-// Provides JSON body parsing, Zod validation, token authentication, input sanitization,
-// basic in‑memory rate‑limiting, and standardized error responses.
+// Middleware de segurança para webhooks públicos: parsing limitado, validação Zod,
+// autenticação por token em tempo constante, sanitização e rate limiting por IP+tenant.
 
-import type { Request } from "@tanstack/react-router";
-import { z, ZodSchema } from "zod";
+import { z, type ZodSchema } from "zod";
 
-/**
- * Simple in‑memory rate limiter (per IP).
- * Allows `maxRequests` within `windowMs` milliseconds.
- */
+/** Rate limiter em memória com poda para evitar crescimento ilimitado. */
 class RateLimiter {
   private store = new Map<string, { count: number; reset: number }>();
   constructor(private maxRequests: number = 60, private windowMs: number = 60_000) {}
 
-  isAllowed(ip: string): boolean {
-    const now = Date.now();
-    const record = this.store.get(ip);
-    if (!record) {
-      this.store.set(ip, { count: 1, reset: now + this.windowMs });
-      return true;
+  private prune(now: number): void {
+    if (this.store.size < 5_000) return;
+    for (const [key, record] of this.store) {
+      if (now > record.reset) this.store.delete(key);
     }
-    if (now > record.reset) {
-      // reset window
-      this.store.set(ip, { count: 1, reset: now + this.windowMs });
+    if (this.store.size >= 5_000) this.store.clear();
+  }
+
+  isAllowed(key: string): boolean {
+    const now = Date.now();
+    this.prune(now);
+    const record = this.store.get(key);
+    if (!record || now > record.reset) {
+      this.store.set(key, { count: 1, reset: now + this.windowMs });
       return true;
     }
     if (record.count < this.maxRequests) {
@@ -34,111 +33,125 @@ class RateLimiter {
   }
 }
 
-// One global limiter instance – can be tuned via env vars if needed.
 const limiter = new RateLimiter(
-  Number(process.env.RATE_LIMIT_MAX_REQUESTS) || 60,
-  Number(process.env.RATE_LIMIT_WINDOW_MS) || 60_000,
+  Number(process.env["RATE_LIMIT_MAX_REQUESTS"]) || 60,
+  Number(process.env["RATE_LIMIT_WINDOW_MS"]) || 60_000,
 );
 
-/**
- * Sanitizes plain‑text strings by stripping HTML tags and script‑like content.
- * For now we perform a very light sanitization – production code should use
- * a dedicated library such as DOMPurify (which works in Node with JSDOM).
- */
-function sanitizeString(value: unknown): string {
-  if (typeof value !== "string") return "";
-  // Remove anything that looks like a tag.
-  return value.replace(/<[^>]*>/g, "").trim();
+const MAX_BODY_BYTES = 1_048_576; // 1 MB
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
-/**
- * Standardized JSON error response helper.
- */
+function sanitizeString(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/<[^>]*>/g, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .trim()
+    .slice(0, 5_000);
+}
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "Content-Type": "application/json",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-store",
+};
+
 export function jsonError(status: number, message: string): Response {
   return new Response(JSON.stringify({ error: message }), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: SECURITY_HEADERS,
   });
 }
 
-/**
- * Standardized JSON success helper.
- */
 export function jsonSuccess<T>(payload: T, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return new Response(JSON.stringify(payload), { status, headers: SECURITY_HEADERS });
 }
 
-/**
- * Core validation routine used by webhook handlers.
- *
- * @param req Incoming request object.
- * @param schema Zod schema describing the expected payload shape.
- * @param tokenEnv Optional name of the env var that stores the shared secret token.
- */
+function clientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0]!.trim().slice(0, 64);
+  return (req.headers.get("x-real-ip") ?? "unknown").slice(0, 64);
+}
+
 export async function validateWebhook<T>(
   req: Request,
   schema: ZodSchema<T>,
   tokenEnv = "API_WEBHOOK_TOKEN",
 ): Promise<{ valid: true; data: T } | { valid: false; error: Response }> {
-  // Rate limiting – use client IP if available via "x-forwarded-for" header.
-  const ip = req.headers.get("x-forwarded-for") || "unknown";
-  if (!limiter.isAllowed(ip)) {
+  const tenant = getTenantId(req);
+  const key = `${clientIp(req)}|${tenant}`;
+  if (!limiter.isAllowed(key)) {
     return { valid: false, error: jsonError(429, "Too many requests – rate limit exceeded") };
   }
 
-  // Authorization header: expect "Bearer <token>".
   const authHeader = req.headers.get("authorization");
   const expected = process.env[tokenEnv];
   if (expected) {
     if (!authHeader?.startsWith("Bearer ")) {
       return { valid: false, error: jsonError(401, "Missing Bearer token") };
     }
-    const provided = authHeader.slice(7).trim();
-    if (provided !== expected) {
+    if (!timingSafeEqual(authHeader.slice(7).trim(), expected)) {
       return { valid: false, error: jsonError(401, "Invalid token") };
     }
   }
 
-  // Parse JSON body.
+  const contentLength = Number(req.headers.get("content-length") ?? 0);
+  if (contentLength > MAX_BODY_BYTES) {
+    return { valid: false, error: jsonError(413, "Payload too large") };
+  }
+
+  let text: string;
+  try {
+    text = await req.text();
+  } catch {
+    return { valid: false, error: jsonError(400, "Invalid request body") };
+  }
+  if (text.length > MAX_BODY_BYTES) {
+    return { valid: false, error: jsonError(413, "Payload too large") };
+  }
+
   let raw: unknown;
   try {
-    raw = await req.json();
+    raw = JSON.parse(text);
   } catch {
     return { valid: false, error: jsonError(400, "Invalid JSON body") };
   }
 
-  // Basic sanitization – walk through object and clean strings.
-  const sanitized = (function walk(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(walk);
+  const sanitized = (function walk(value: unknown, depth: number): unknown {
+    if (depth > 30) return null;
+    if (Array.isArray(value)) return value.slice(0, 1_000).map((v) => walk(v, depth + 1));
     if (value && typeof value === "object") {
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        out[k] = walk(v);
+        if (k.length > 200) continue;
+        out[k] = walk(v, depth + 1);
       }
       return out;
     }
     return sanitizeString(value);
-  })(raw);
+  })(raw, 0);
 
-  // Zod validation.
   const result = schema.safeParse(sanitized as T);
   if (!result.success) {
-    const msg = result.error.errors.map((e) => `${e.path.join('.')}: ${e.message}`).join('; ');
-    return { valid: false, error: jsonError(400, `Payload validation error: ${msg}`) };
+    return { valid: false, error: jsonError(400, `Payload validation error: ${result.error.message}`) };
   }
   return { valid: true, data: result.data };
 }
 
-/**
- * Helper to extract tenant id from query string – many routes use the `t` param.
- */
+/** Helper to extract tenant id from query string – many routes use the `t` param. */
 export function getTenantId(req: Request): string {
   try {
     const url = new URL(req.url);
-    return url.searchParams.get("t") || "default";
+    const t = url.searchParams.get("t");
+    return t && /^[0-9a-f-]{1,64}$/i.test(t) ? t : "default";
   } catch {
     return "default";
   }

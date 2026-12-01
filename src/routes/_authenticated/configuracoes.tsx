@@ -33,6 +33,7 @@ import {
   MapPin,
   ExternalLink,
   Zap,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,16 +41,28 @@ import { useAuth } from "@/lib/auth";
 import { useApp } from "@/lib/store";
 import { THEME_PALETTES, type ColorPalette } from "@/lib/theme";
 import { loadUserApiKeys, saveUserApiKeys, type UserApiKeys } from "@/lib/api-keys";
+import { loadAiSettings, saveAiSettings, DEFAULT_AI_SETTINGS, type AiSettings, type AiTaskSpecialty } from "@/lib/ai-settings";
+import { AI_MODEL_OPTIONS, AI_PROVIDERS, type AIProviderId } from "@/lib/ai/providers";
+import { aiAssist } from "@/lib/ai.functions";
+import { getAiLimitsFn, saveAiLimitsFn } from "@/lib/ai-persistence.functions";
+import { useServerFn } from "@tanstack/react-start";
 import { companySchema, inviteSchema } from "@/lib/crm-schemas";
 import { seo } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/alliar/Shell";
 import { CompanySetup } from "@/components/alliar/CompanySetup";
 import { B2BSettings } from "@/components/alliar/B2BSettings";
+import { B2BSourcesPanel } from "@/components/alliar/B2BSourcesPanel";
 import { WhatsAppSettings } from "@/components/alliar/WhatsAppSettings";
 
 export const Route = createFileRoute("/_authenticated/configuracoes")({
@@ -155,6 +168,26 @@ function SettingsPage() {
 
   async function handleSaveCompanyProfile(e: React.FormEvent) {
     e.preventDefault();
+    // If we haven't verified password yet, open modal
+    if (!passwordVerified) {
+      setPasswordModalOpen(true);
+      // store that we attempted to save
+      setPendingSave(true);
+      return;
+    }
+    // Proceed with actual save
+    await performSave();
+  }
+
+  // New state variables for password verification flow
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordVerified, setPasswordVerified] = useState(false);
+  const [pendingSave, setPendingSave] = useState(false);
+
+  // Perform the actual save logic (extracted from original handleSaveCompanyProfile)
+  async function performSave() {
     if (!app.tenantId) {
       toast.error("Nenhuma empresa selecionada.");
       return;
@@ -186,26 +219,24 @@ function SettingsPage() {
       };
 
       if (user?.id) {
-        // Tenta atualizar registro existente primeiro
+        if (!app.tenantId) return;
+        // Tenta atualizar registro existente (a tabela não possui coluna "id")
         const { data: existingProfile } = await supabase
           .from("b2b_connections")
           .select("*")
           .eq("tenant_id", app.tenantId)
+          .eq("user_id", user.id)
           .eq("provider", "company_profile")
           .maybeSingle();
-
         if (existingProfile) {
-          // Atualiza o registro existente
           await supabase
             .from("b2b_connections")
-            .update({
-              key_ciphertext: JSON.stringify(profileData),
-              connected_at: new Date().toISOString(),
-            })
+            .update({ key_ciphertext: JSON.stringify(profileData), connected_at: new Date().toISOString() })
             .eq("tenant_id", app.tenantId)
+            .eq("user_id", user.id)
             .eq("provider", "company_profile");
         } else {
-          // Insere novo registro
+          // cria novo registro respeitando RLS por usuário/organização
           await supabase.from("b2b_connections").insert({
             tenant_id: app.tenantId,
             user_id: user.id,
@@ -216,17 +247,53 @@ function SettingsPage() {
         }
       }
 
-      // 3. Salva no cache local permanente
-      localStorage.setItem(`alliar:company_profile:${app.tenantId}`, JSON.stringify(profileData));
-      localStorage.setItem("alliar:company_profile:last", JSON.stringify(profileData));
-
-      await query.invalidateQueries({ queryKey: ["tenants"] });
-      await app.refresh();
-      toast.success("Dados cadastrais da empresa salvos com sucesso!");
+      // Atualiza localStorage cache
+      const cacheKey = `alliar:company_profile:${app.tenantId}`;
+      localStorage.setItem(cacheKey, JSON.stringify({
+        companyName: activeCompanyName,
+        cnpj: activeCompanyCnpj,
+        cnpjFormatted: activeCompanyCnpj,
+        address: activeCompanyAddress,
+        segment: activeCompanySegment,
+        monthlyRevenue: activeCompanyRevenue,
+        totalEmployees: activeCompanyEmployees,
+        userCount: activeCompanyUsers,
+      }));
+      toast.success("Perfil da empresa salvo.");
+      setPasswordVerified(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao salvar dados da empresa.");
+      console.error(err);
+      toast.error("Erro ao salvar perfil da empresa.");
     } finally {
       setSavingCompanyProfile(false);
+      setPasswordModalOpen(false);
+      setPendingSave(false);
+    }
+  }
+
+  // Verify password when user confirms in modal
+  async function verifyPassword() {
+    if (!user?.email) {
+      setPasswordError("Usuário não autenticado.");
+      return;
+    }
+    setPasswordBusy(true);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: passwordInput,
+    });
+    setPasswordBusy(false);
+    if (error) {
+      setPasswordError("Senha incorreta.");
+    } else {
+      setPasswordError('');
+      setPasswordVerified(true);
+      // close modal and proceed if save was pending
+      if (pendingSave) {
+        await performSave();
+      } else {
+        setPasswordModalOpen(false);
+      }
     }
   }
 
@@ -282,7 +349,84 @@ function SettingsPage() {
   const [geminiKey, setGeminiKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [groqKey, setGroqKey] = useState("");
+  const [anthropicKey, setAnthropicKey] = useState("");
   const [savingKeys, setSavingKeys] = useState(false);
+
+  // Preferências de IA (sem credenciais)
+  const ai = useServerFn(aiAssist);
+  const [aiSettings, setAiSettings] = useState<AiSettings>(() => ({ ...DEFAULT_AI_SETTINGS, specialty: { ...DEFAULT_AI_SETTINGS.specialty } }));
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiLimits, setAiLimits] = useState({ monthlyTokenLimit: 0, allowPaid: false, usedThisMonth: 0, persistenceReady: false });
+  const getLimits = useServerFn(getAiLimitsFn);
+  const saveLimits = useServerFn(saveAiLimitsFn);
+
+  useEffect(() => { setAiSettings(loadAiSettings()); }, []);
+  useEffect(() => {
+    if (!app.tenantId) return;
+    void getLimits({ data: { tenantId: app.tenantId } })
+      .then((r) => setAiLimits({ monthlyTokenLimit: r.monthlyTokenLimit, allowPaid: r.allowPaid, usedThisMonth: r.usedThisMonth, persistenceReady: r.persistenceReady }))
+      .catch(() => setAiLimits((prev) => ({ ...prev, persistenceReady: false })));
+  }, [app.tenantId]);
+
+  const persistLimits = async (next: { monthlyTokenLimit?: number; allowPaid?: boolean }) => {
+    if (!app.tenantId) return;
+    const payload = {
+      tenantId: app.tenantId,
+      monthlyTokenLimit: next.monthlyTokenLimit ?? aiLimits.monthlyTokenLimit,
+      allowPaid: next.allowPaid ?? aiLimits.allowPaid,
+    };
+    setAiLimits((prev) => ({ ...prev, ...payload }));
+    try {
+      await saveLimits({ data: payload });
+      toast.success("Limites de IA salvos no servidor.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível salvar os limites.");
+    }
+  };
+
+  const updateAiSetting = <K extends keyof AiSettings>(key: K, value: AiSettings[K]) => {
+    setAiSettings((prev) => {
+      const next = { ...prev, [key]: value } as AiSettings;
+      saveAiSettings(next);
+      return next;
+    });
+  };
+  const updateSpecialty = (task: AiTaskSpecialty, model: string) => {
+    setAiSettings((prev) => {
+      const next = { ...prev, specialty: { ...prev.specialty, [task]: model } };
+      saveAiSettings(next);
+      return next;
+    });
+  };
+
+  const testAiConnection = async () => {
+    setTestingAi(true);
+    try {
+      const keys = await loadUserApiKeys(user?.id ?? "", app.tenantId ?? "");
+      const apiKey = keys.geminiKey ?? keys.groqKey ?? keys.openaiKey ?? keys.anthropicKey;
+      const r = await ai({
+        data: {
+          task: "copilot",
+          context: "Teste de conexão do Alliar CRM.",
+          messages: [{ role: "user", content: "Responda apenas: OK" }],
+          provider: aiSettings.provider,
+          model: aiSettings.model,
+          apiKey: aiSettings.provider === "lovable-gateway" ? undefined : apiKey,
+          tenantId: app.tenantId ?? undefined,
+          requestId: crypto.randomUUID(),
+          feature: "connection_test",
+          paidAuthorized: aiSettings.allowPaidServices,
+        },
+      });
+      if (r.blocked) { toast.error(r.reason ?? "Chamada bloqueada por limite ou autorização."); return; }
+      if (r.error) toast.error(`Falha na conexão: ${r.error}`);
+      else toast.success(`Conexão OK${r.provider ? ` · ${r.provider}` : ""}${r.model ? ` · ${r.model}` : ""}. Uso registrado: ${r.accounting}.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao testar conexão.");
+    } finally {
+      setTestingAi(false);
+    }
+  };
 
   useEffect(() => {
     if (user?.id) {
@@ -292,6 +436,7 @@ function SettingsPage() {
         setGeminiKey(keys.geminiKey || "");
         setOpenaiKey(keys.openaiKey || "");
         setGroqKey(keys.groqKey || "");
+        setAnthropicKey(keys.anthropicKey || "");
       });
     }
   }, [user?.id, app.tenantId]);
@@ -310,6 +455,7 @@ function SettingsPage() {
         geminiKey: geminiKey.trim(),
         openaiKey: openaiKey.trim(),
         groqKey: groqKey.trim(),
+        anthropicKey: anthropicKey.trim(),
       });
       toast.success("Chaves de API salvas com sucesso!");
     } catch (err) {
@@ -462,6 +608,32 @@ function SettingsPage() {
                   </Button>
                 </div>
               </form>
+{/* Password confirmation modal */}
+<Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
+  <DialogContent className="sm:max-w-md">
+    <DialogHeader>
+      <DialogTitle>Confirmar senha</DialogTitle>
+    </DialogHeader>
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">Para salvar as informações da empresa, confirme sua senha atual.</p>
+      <Input
+        type="password"
+        placeholder="Senha"
+        value={passwordInput}
+        onChange={(e) => setPasswordInput(e.target.value)}
+        disabled={passwordBusy}
+      />
+      {passwordError && <p className="text-sm text-destructive">{passwordError}</p>}
+      <Button
+        onClick={verifyPassword}
+        disabled={passwordBusy || !passwordInput}
+        className="w-full mt-2"
+      >
+        {passwordBusy ? "Verificando…" : "Confirmar"}
+      </Button>
+    </div>
+  </DialogContent>
+</Dialog>
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-muted-foreground">E-mail Principal</label>
@@ -643,6 +815,32 @@ function SettingsPage() {
                 </Button>
               </div>
             </form>
+{/* Password confirmation modal */}
+<Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
+  <DialogContent className="sm:max-w-md">
+    <DialogHeader>
+      <DialogTitle>Confirmar senha</DialogTitle>
+    </DialogHeader>
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">Para salvar as informações da empresa, confirme sua senha atual.</p>
+      <Input
+        type="password"
+        placeholder="Senha"
+        value={passwordInput}
+        onChange={(e) => setPasswordInput(e.target.value)}
+        disabled={passwordBusy}
+      />
+      {passwordError && <p className="text-sm text-destructive">{passwordError}</p>}
+      <Button
+        onClick={verifyPassword}
+        disabled={passwordBusy || !passwordInput}
+        className="w-full mt-2"
+      >
+        {passwordBusy ? "Verificando…" : "Confirmar"}
+      </Button>
+    </div>
+  </DialogContent>
+</Dialog>
           </section>
 
           {/* AUTOMAÇÕES OPCIONAIS DE VENDAS & WHATSAPP */}
@@ -922,6 +1120,32 @@ function SettingsPage() {
                     <Send className="size-3.5" /> Criar Convite
                   </Button>
                 </form>
+{/* Password confirmation modal */}
+<Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
+  <DialogContent className="sm:max-w-md">
+    <DialogHeader>
+      <DialogTitle>Confirmar senha</DialogTitle>
+    </DialogHeader>
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">Para salvar as informações da empresa, confirme sua senha atual.</p>
+      <Input
+        type="password"
+        placeholder="Senha"
+        value={passwordInput}
+        onChange={(e) => setPasswordInput(e.target.value)}
+        disabled={passwordBusy}
+      />
+      {passwordError && <p className="text-sm text-destructive">{passwordError}</p>}
+      <Button
+        onClick={verifyPassword}
+        disabled={passwordBusy || !passwordInput}
+        className="w-full mt-2"
+      >
+        {passwordBusy ? "Verificando…" : "Confirmar"}
+      </Button>
+    </div>
+  </DialogContent>
+</Dialog>
 
                 {invites.data && invites.data.length > 0 && (
                   <div className="space-y-2 pt-2">
@@ -1206,6 +1430,25 @@ function SettingsPage() {
                     Para quem já possui créditos na OpenAI e prefere o GPT-4o no Copiloto.
                   </p>
                 </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+                      <Sparkles className="size-3.5 text-violet-500" /> Anthropic Claude API Key
+                    </label>
+                    <span className="text-[10px] text-muted-foreground">Pago (opcional)</span>
+                  </div>
+                  <Input
+                    type="password"
+                    placeholder="sk-ant-..."
+                    value={anthropicKey}
+                    onChange={(e) => setAnthropicKey(e.target.value)}
+                    className="rounded-xl text-xs font-mono"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Habilita Claude 3.5 Sonnet em todas as inteligências. Nunca é obrigatório: Groq/Gemini gratuitos continuam funcionando.
+                  </p>
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -1215,10 +1458,155 @@ function SettingsPage() {
                 </Button>
               </div>
             </form>
+
+            <section className="mt-6 space-y-4 rounded-xl border bg-muted/20 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
+                    <Sparkles className="size-4 text-primary" /> Preferências de Alliar AI
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Modelo principal, especialidades e fallback apenas se você autorizar.
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void testAiConnection()} disabled={testingAi} className="gap-1.5">
+                  {testingAi ? <Loader2 className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+                  {testingAi ? "Testando…" : "Testar conexão"}
+                </Button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground">Modelo principal</span>
+                  <select
+                    value={aiSettings.model}
+                    onChange={(e) => updateAiSetting("model", e.target.value)}
+                    className="w-full rounded-xl border bg-background px-3 py-2 text-xs text-foreground"
+                  >
+                    {AI_MODEL_OPTIONS.map((m) => (
+                      <option key={m.value} value={m.value}>{m.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground">Fallback autorizado</span>
+                  <select
+                    value={aiSettings.fallbackProvider ?? ""}
+                    onChange={(e) => updateAiSetting("fallbackProvider", (e.target.value || null) as AIProviderId | null)}
+                    className="w-full rounded-xl border bg-background px-3 py-2 text-xs text-foreground"
+                  >
+                    <option value="">Nenhum (sem troca automática)</option>
+                    {AI_PROVIDERS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {([
+                  ["copilot", "Copiloto"],
+                  ["auditor", "Auditoria do CRM"],
+                  ["sales_sim", "Academia de Vendas"],
+                  ["competitive", "Inteligência de Mercado"],
+                  ["voice", "Copiloto por voz"],
+                ] as const).map(([task, label]) => (
+                  <label key={task} className="space-y-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground">{label}</span>
+                    <select
+                      value={aiSettings.specialty[task]}
+                      onChange={(e) => updateSpecialty(task, e.target.value)}
+                      className="w-full rounded-xl border bg-background px-3 py-2 text-xs text-foreground"
+                    >
+                      {AI_MODEL_OPTIONS.map((m) => (
+                        <option key={m.value} value={m.value}>{m.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] font-semibold text-muted-foreground">Limite mensal de tokens (servidor)</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={aiLimits.monthlyTokenLimit}
+                    onChange={(e) => setAiLimits((prev) => ({ ...prev, monthlyTokenLimit: Math.max(0, Number(e.target.value) || 0) }))}
+                    onBlur={() => void persistLimits({ monthlyTokenLimit: aiLimits.monthlyTokenLimit })}
+                    className="rounded-xl text-xs"
+                  />
+                  <span className="text-[10px] text-muted-foreground">Consumo no mês: {aiLimits.usedThisMonth} tokens · {aiLimits.persistenceReady ? "contabilização ativa" : "contabilização indisponível (migração pendente)"}</span>
+                </label>
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-background p-3">
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Permitir provedores pagos</p>
+                    <p className="text-[10px] text-muted-foreground">Desligado = nenhuma chamada paga é autorizada pelo backend.</p>
+                  </div>
+                  <Switch
+                    checked={aiLimits.allowPaid}
+                    onCheckedChange={(v) => void persistLimits({ allowPaid: v })}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-background p-3">
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Confirmar antes de operações pagas</p>
+                    <p className="text-[10px] text-muted-foreground">Mostra provedor, modelo e aviso de custo antes da chamada.</p>
+                  </div>
+                  <Switch
+                    checked={aiSettings.requirePaidConfirmation}
+                    onCheckedChange={(v) => updateAiSetting("requirePaidConfirmation", v)}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-xl border bg-background p-3">
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Permitir uso pago neste dispositivo</p>
+                    <p className="text-[10px] text-muted-foreground">Ainda exige autorização no servidor e confirmação quando habilitada.</p>
+                  </div>
+                  <Switch
+                    checked={aiSettings.allowPaidServices}
+                    onCheckedChange={(v) => updateAiSetting("allowPaidServices", v)}
+                  />
+                </div>
+              </div>
+
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                Chaves BYOK são enviadas apenas ao provedor durante a chamada e nunca ficam no navegador. Limites e autorizações de pagamento são validados no servidor; o consumo é registrado por usuário/organização/provedor/modelo/recurso, com tokens estimados sinalizados quando o provedor não os informa.
+              </p>
+            </section>
+
+{/* Password confirmation modal */}
+<Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
+  <DialogContent className="sm:max-w-md">
+    <DialogHeader>
+      <DialogTitle>Confirmar senha</DialogTitle>
+    </DialogHeader>
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">Para salvar as informações da empresa, confirme sua senha atual.</p>
+      <Input
+        type="password"
+        placeholder="Senha"
+        value={passwordInput}
+        onChange={(e) => setPasswordInput(e.target.value)}
+        disabled={passwordBusy}
+      />
+      {passwordError && <p className="text-sm text-destructive">{passwordError}</p>}
+      <Button
+        onClick={verifyPassword}
+        disabled={passwordBusy || !passwordInput}
+        className="w-full mt-2"
+      >
+        {passwordBusy ? "Verificando…" : "Confirmar"}
+      </Button>
+    </div>
+  </DialogContent>
+</Dialog>
           </section>
 
           <WhatsAppSettings />
           <B2BSettings />
+          <B2BSourcesPanel />
         </TabsContent>
 
         {/* ========================================================================= */}
@@ -1265,6 +1653,32 @@ function SettingsPage() {
                 {passwordBusy ? "Atualizando..." : "Atualizar Senha"}
               </Button>
             </form>
+{/* Password confirmation modal */}
+<Dialog open={passwordModalOpen} onOpenChange={setPasswordModalOpen}>
+  <DialogContent className="sm:max-w-md">
+    <DialogHeader>
+      <DialogTitle>Confirmar senha</DialogTitle>
+    </DialogHeader>
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">Para salvar as informações da empresa, confirme sua senha atual.</p>
+      <Input
+        type="password"
+        placeholder="Senha"
+        value={passwordInput}
+        onChange={(e) => setPasswordInput(e.target.value)}
+        disabled={passwordBusy}
+      />
+      {passwordError && <p className="text-sm text-destructive">{passwordError}</p>}
+      <Button
+        onClick={verifyPassword}
+        disabled={passwordBusy || !passwordInput}
+        className="w-full mt-2"
+      >
+        {passwordBusy ? "Verificando…" : "Confirmar"}
+      </Button>
+    </div>
+  </DialogContent>
+</Dialog>
           </section>
 
           {/* PREFERÊNCIAS DE NOTIFICAÇÕES (TOGGLES MODERNOS) */}

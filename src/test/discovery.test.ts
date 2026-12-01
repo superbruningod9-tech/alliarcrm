@@ -702,3 +702,291 @@ describe("enriquecimento robusto em lote e descoberta de CNPJ", () => {
     expect(enriched[1]!.completeness).toBeDefined();
   });
 });
+
+// ─── Testes de Deduplicação Inteligente ─────────────────────────────────────
+import {
+  dedupeLeads,
+  generateKeys,
+  mergeLeads,
+  normalizeCnpj,
+  extractDomain,
+} from "@/lib/discovery/deduplication";
+
+function makeLead(overrides: Partial<MasterLead> = {}): MasterLead {
+  return {
+    key: "test-key",
+    name: "Empresa Teste",
+    categories: [],
+    phones: [],
+    emails: [],
+    socials: {},
+    reviews: [],
+    sources: ["osm"],
+    fieldSources: {},
+    triggers: [],
+    score: 0,
+    ...overrides,
+  };
+}
+
+describe("deduplication — normalizeCnpj", () => {
+  it("extrai apenas dígitos do CNPJ", () => {
+    expect(normalizeCnpj("12.345.678/0001-90")).toBe("12345678000190");
+  });
+  it("retorna null para CNPJ inválido", () => {
+    expect(normalizeCnpj("abc")).toBeNull();
+    expect(normalizeCnpj(undefined)).toBeNull();
+  });
+});
+
+describe("deduplication — extractDomain", () => {
+  it("extrai domínio sem www", () => {
+    expect(extractDomain("https://www.empresa.com.br/contato")).toBe("empresa.com.br");
+  });
+  it("retorna null para URL inválida", () => {
+    expect(extractDomain(undefined)).toBeNull();
+    // "not-a-url" é parseado como hostname válido pela função (adiciona https://)
+    // Comportamento correto: retorna o host como domínio
+    expect(extractDomain("https://")).toBeNull();
+  });
+});
+
+describe("deduplication — generateKeys", () => {
+  it("gera chave por CNPJ", () => {
+    const lead = makeLead({ cnpj: "12.345.678/0001-90" });
+    const keys = generateKeys(lead);
+    expect(keys).toContain("cnpj:12345678000190");
+  });
+
+  it("gera chave por domínio quando sem CNPJ", () => {
+    const lead = makeLead({ website: "https://empresa.com.br" });
+    const keys = generateKeys(lead);
+    expect(keys.some((k) => k.startsWith("domain:"))).toBe(true);
+  });
+
+  it("gera chave por nome+cidade como fallback", () => {
+    const lead = makeLead({ name: "Pet Shop Central", city: "Porto Alegre" });
+    const keys = generateKeys(lead);
+    expect(keys.some((k) => k.startsWith("namecity:"))).toBe(true);
+  });
+});
+
+describe("deduplication — mergeLeads", () => {
+  it("preserva campo preenchido do lead existente quando incoming está vazio", () => {
+    const existing = makeLead({ name: "Pet Shop Central", website: "https://petcentral.com.br" });
+    const incoming = makeLead({ name: "Pet Shop Central" });
+    const result = mergeLeads(existing, incoming);
+    expect(result.website).toBe("https://petcentral.com.br");
+  });
+
+  it("preenche campo vazio no existente com valor do incoming", () => {
+    const existing = makeLead({ name: "Pet Shop Central" });
+    const incoming = makeLead({ name: "Pet Shop Central", city: "Canoas", state: "RS" });
+    const result = mergeLeads(existing, incoming);
+    expect(result.city).toBe("Canoas");
+    expect(result.state).toBe("RS");
+  });
+
+  it("consolida fontes sem duplicar", () => {
+    const existing = makeLead({ sources: ["osm"] });
+    const incoming = makeLead({ sources: ["google_maps"] });
+    const result = mergeLeads(existing, incoming);
+    expect(result.sources).toContain("osm");
+    expect(result.sources).toContain("google_maps");
+    expect(result.sources.length).toBe(2);
+  });
+
+  it("merge de phones sem duplicar por e164", () => {
+    const phone = { e164: "+5551999991234", national: "51 99999-1234", ddd: "51", type: "mobile" as const, whatsappLikely: false, sources: ["osm" as const], confirmed: false };
+    const existing = makeLead({ phones: [phone] });
+    const incoming = makeLead({ phones: [{ ...phone, sources: ["google_maps" as const] }] });
+    const result = mergeLeads(existing, incoming);
+    expect(result.phones.length).toBe(1);
+    expect(result.phones[0]!.sources).toContain("osm");
+    expect(result.phones[0]!.sources).toContain("google_maps");
+  });
+
+  it("merge de emails sem duplicar", () => {
+    const existing = makeLead({ emails: [{ value: "contato@empresa.com.br", sources: ["osm"] }] });
+    const incoming = makeLead({ emails: [{ value: "contato@empresa.com.br", sources: ["site"] }] });
+    const result = mergeLeads(existing, incoming);
+    expect(result.emails.length).toBe(1);
+    expect(result.emails[0]!.sources).toContain("osm");
+    expect(result.emails[0]!.sources).toContain("site");
+  });
+
+  it("calcula confidenceScore com base nas fontes", () => {
+    const existing = makeLead({ sources: ["osm", "google_maps", "receita"] });
+    const incoming = makeLead({ sources: ["site"] });
+    const result = mergeLeads(existing, incoming);
+    // 4 fontes / 5 max = 80%
+    expect(result.confidenceScore).toBeCloseTo(80, 0);
+  });
+
+  it("não sobrescreve campos protegidos por manualOverrides", () => {
+    const existing = makeLead({ name: "Nome Correto", manualOverrides: { name: true } });
+    const incoming = makeLead({ name: "Nome Errado" });
+    const result = mergeLeads(existing, incoming);
+    expect(result.name).toBe("Nome Correto");
+  });
+});
+
+describe("deduplication — dedupeLeads", () => {
+  it("consolida dois leads com mesmo CNPJ", () => {
+    const lead1 = makeLead({ cnpj: "12.345.678/0001-90", name: "Pet Shop A", city: "Porto Alegre", sources: ["osm"] });
+    const lead2 = makeLead({ cnpj: "12.345.678/0001-90", name: "Pet Shop A", website: "https://petshopa.com.br", sources: ["google_maps"] });
+    const result = dedupeLeads([lead1, lead2]);
+    expect(result.length).toBe(1);
+    expect(result[0]!.website).toBe("https://petshopa.com.br");
+    expect(result[0]!.sources).toContain("osm");
+    expect(result[0]!.sources).toContain("google_maps");
+  });
+
+  it("consolida dois leads com mesmo domínio", () => {
+    const lead1 = makeLead({ website: "https://empresa.com.br", sources: ["osm"] });
+    const lead2 = makeLead({ website: "https://www.empresa.com.br/contato", city: "São Paulo", sources: ["site"] });
+    const result = dedupeLeads([lead1, lead2]);
+    expect(result.length).toBe(1);
+    expect(result[0]!.city).toBe("São Paulo");
+  });
+
+  it("mantém leads sem chave em comum separados", () => {
+    const lead1 = makeLead({ name: "Pet Shop A", city: "Porto Alegre" });
+    const lead2 = makeLead({ name: "Pet Shop B", city: "Canoas" });
+    const result = dedupeLeads([lead1, lead2]);
+    expect(result.length).toBe(2);
+  });
+
+  it("consolida por nome+cidade quando sem CNPJ e sem site", () => {
+    const lead1 = makeLead({ name: "Padaria Feliz", city: "Novo Hamburgo", sources: ["osm"] });
+    const lead2 = makeLead({ name: "Padaria Feliz", city: "Novo Hamburgo", phones: [{ e164: "+5551999991234", national: "51 9999-1234", ddd: "51", type: "mobile" as const, whatsappLikely: true, sources: ["nominatim" as const], confirmed: false }], sources: ["nominatim"] });
+    const result = dedupeLeads([lead1, lead2]);
+    expect(result.length).toBe(1);
+    expect(result[0]!.phones.length).toBe(1);
+  });
+});
+
+// ─── Testes de Expansão de Sinônimos ────────────────────────────────────────
+import { expandNiches } from "@/lib/discovery/synonyms";
+
+describe("synonyms — expandNiche", () => {
+  it("expande 'pet shop' com sinônimos e categorias relacionadas", () => {
+    const profile = expandNiche("pet shop");
+    expect(profile.synonyms).toContain("banho e tosa");
+    expect(profile.synonyms).toContain("clínica veterinária");
+    expect(profile.synonyms).toContain("pet shop");
+    expect(profile.osm.length).toBeGreaterThan(0);
+  });
+
+  it("expande 'dentista' corretamente", () => {
+    const profile = expandNiche("dentista");
+    expect(profile.synonyms.some((s) => s.includes("odontol") || s.includes("dentist"))).toBe(true);
+  });
+
+  it("retorna ao menos o próprio termo para nicho desconhecido", () => {
+    const profile = expandNiche("nicho desconhecido xyz");
+    expect(profile.synonyms).toContain("nicho desconhecido xyz");
+    expect(profile.label).toBeTruthy();
+  });
+
+  it("expande 'academia' incluindo pilates e crossfit", () => {
+    const profile = expandNiche("academia");
+    expect(profile.synonyms).toContain("crossfit");
+    expect(profile.synonyms).toContain("pilates");
+  });
+});
+
+describe("synonyms — expandNiches (múltiplos termos)", () => {
+  it("combina sinônimos de múltiplos nichos sem duplicar", () => {
+    const profile = expandNiches(["pet shop", "clínica veterinária"]);
+    const synSet = new Set(profile.synonyms);
+    // As duas entradas do array devem resultar em sinônimos combinados
+    expect(synSet.size).toBeGreaterThan(5);
+    // Nenhuma duplicação
+    expect(profile.synonyms.length).toBe(synSet.size);
+  });
+
+  it("consolida seletores OSM de múltiplos nichos", () => {
+    const profile = expandNiches(["oficina", "auto center"]);
+    expect(profile.osm.length).toBeGreaterThan(0);
+  });
+
+  it("expande 'farmacia' com termos magistrais e distribuição", () => {
+    const profile = expandNiches(["farmacia"]);
+    expect(profile.synonyms.some((s) => s.includes("manipulação") || s.includes("magistral"))).toBe(true);
+    expect(profile.relatedCategories?.some((c) => c.includes("distribuidor"))).toBe(true);
+  });
+
+  it("expande segmentos novos adicionados: agência de marketing", () => {
+    const profile = expandNiches(["marketing digital"]);
+    // O niche deve ser encontrado e retornar pelo menos o próprio termo e variações morfológicas
+    expect(profile.synonyms.length).toBeGreaterThan(1);
+    expect(profile.synonyms.some((s) => s.toLowerCase().includes("marketing"))).toBe(true);
+  });
+
+  it("expande segmentos novos adicionados: construtora", () => {
+    const profile = expandNiches(["construtora"]);
+    expect(profile.synonyms.some((s) => s.includes("incorporadora") || s.includes("obras"))).toBe(true);
+  });
+});
+
+// ─── Testes de Enriquecimento, Crawler e Qualidade de Descoberta ───────────
+describe("crawler — extração de tel: e redes sociais", () => {
+  it("extrai telefones de links tel: além do texto visível", () => {
+    const html = `
+      <footer>
+        <a href="tel:+555133445566">Ligue agora</a>
+        <a href="https://www.instagram.com/alliar_crm">Instagram</a>
+        <a href="https://www.linkedin.com/company/alliar-crm">LinkedIn</a>
+      </footer>
+    `;
+    const extracted = extractFromHtml(html);
+    expect(extracted.phones).toContain("+555133445566");
+    expect(extracted.socials.instagram).toContain("instagram.com/alliar_crm");
+    expect(extracted.socials.linkedin).toContain("linkedin.com/company/alliar-crm");
+  });
+});
+
+describe("provenance — procedência real de campos", () => {
+  it("preserva origem real de email, whatsapp, website e redes sociais", () => {
+    const lead = makeLead({
+      website: "https://alliar.com.br",
+      emails: [{ value: "vendas@alliar.com.br", sources: ["receita", "site"] }],
+      socials: { instagram: "https://instagram.com/alliar", linkedin: "https://linkedin.com/company/alliar" },
+      fieldSources: {
+        website: ["google_maps"],
+        instagram: ["site"],
+        linkedin: ["site"],
+      },
+    });
+    const prov = buildFieldProvenance(lead);
+    expect(prov["email"]?.status).toBe("confirmado");
+    expect(prov["email"]?.sources).toEqual(expect.arrayContaining(["receita", "site"]));
+    expect(prov["website"]?.source).toBe("google_maps");
+    expect(prov["instagram"]?.value).toBe("https://instagram.com/alliar");
+    expect(prov["linkedin"]?.value).toBe("https://linkedin.com/company/alliar");
+  });
+});
+
+describe("lookup — deduplicação de consultas repetidas", () => {
+  it("não executa consultas duplicadas no Nominatim quando há palavras-chave repetidas por acento/case", async () => {
+    const calledUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      calledUrls.push(String(input));
+      return new Response(JSON.stringify({ elements: [] }), { status: 200 });
+    };
+
+    const bbox = { latMin: -30.1, lngMin: -51.3, latMax: -30.0, lngMax: -51.1 };
+    await searchGooglePlacesMultiQuadrant(
+      bbox,
+      ["Farmácia", "farmacia", "FARMÁCIA"],
+      "Porto Alegre",
+      "",
+      50,
+      mockFetch
+    );
+
+    const nominatimCalls = calledUrls.filter((u) => u.includes("nominatim"));
+    expect(nominatimCalls.length).toBe(1);
+  });
+});

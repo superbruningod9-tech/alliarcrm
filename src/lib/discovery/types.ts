@@ -1,4 +1,51 @@
-export type SourceName = "osm" | "google_maps" | "receita" | "site" | "nominatim" | "manual";
+export type SourceName =
+  | "osm"
+  | "google_maps"
+  | "receita"
+  | "brasil_api"
+  | "open_cnpj"
+  | "receitaws"
+  | "rfb_dados_abertos"
+  | "cep_api"
+  | "ibge"
+  | "site"
+  | "nominatim"
+  | "geoapify"
+  | "brave_search"
+  | "hunter"
+  | "apollo"
+  | "manual";
+
+export type EmailVerificationStatus = "publicado" | "encontrado" | "verificado" | "nao_verificado";
+
+export type B2BSourceCategory = "descoberta_geo" | "cadastro_fiscal" | "enriquecimento_web" | "contatos_email" | "dados_abertos";
+export type B2BSourceCostTier = "gratuito" | "freemium_chave" | "pago_chave";
+export type B2BSourceStatus = "ativa" | "disponivel" | "desativada" | "desativada_sem_chave" | "erro" | "limite_atingido";
+
+export interface B2BSourceInfo {
+  id: SourceName;
+  name: string;
+  description: string;
+  category: B2BSourceCategory;
+  costTier: B2BSourceCostTier;
+  requiresKey: boolean;
+  requiresAuthorization: boolean;
+  attribution?: string;
+  docsUrl: string;
+  keyEnvVar?: string;
+  howToGetKey?: string;
+  rateLimitNote: string;
+  enabled: boolean;
+  authorized: boolean;
+  hasKeyConfigured: boolean;
+  status: B2BSourceStatus;
+  companiesFound: number;
+  fieldsEnriched: number;
+  requestsCount: number;
+  errorCount: number;
+  lastError?: string;
+  lastSyncAt?: string;
+}
 
 export type CompanyType = "matriz" | "filial" | "independente" | "desconhecido";
 export type RelationType = "matriz" | "filial" | "franquia" | "independente" | "desconhecido";
@@ -168,7 +215,7 @@ export interface MasterLead {
   city?: string; state?: string; cep?: string; neighborhood?: string;
   lat?: number; lng?: number;
   phones: PhoneInfo[];
-  emails: { value: string; sources: SourceName[] }[];
+  emails: { value: string; sources: SourceName[]; verificationStatus?: EmailVerificationStatus; confidence?: number }[];
   website?: string;
   socials: Record<string, string>;
   cnpj?: string;
@@ -196,6 +243,9 @@ export interface MasterLead {
   contactChannels?: ContactChannels;
   provenance?: Record<string, FieldMeta>;
   qualityStatus?: Record<string, FieldMeta>;
+  // NEW: confidence metrics for overall data reliability
+  confidenceScore?: number;
+  confidenceReasons?: string[];
 
   // Atualização inteligente, preservação de dados e rastreamento
   lastDiscoveredAt?: string;
@@ -204,6 +254,8 @@ export interface MasterLead {
   updateStatus?: LeadUpdateStatus;
   manualOverrides?: Record<string, boolean>;
   conflicts?: Record<string, ConflictDetail>;
+  alreadyInCrm?: boolean;
+  crmLeadId?: string;
 }
 
 export type LeadUpdateStatus = "nova" | "atualizada" | "inalterada" | "desatualizada" | "conflito";

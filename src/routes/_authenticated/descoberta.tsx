@@ -33,25 +33,19 @@ export const Route = createFileRoute("/_authenticated/descoberta")({
   component: DiscoveryPage,
 });
 
-const CITIES: Record<string, { lat: number; lng: number }> = {
-  "Porto Alegre": { lat: -30.0346, lng: -51.2177 },
-  "São Paulo": { lat: -23.5505, lng: -46.6333 },
-  "Rio de Janeiro": { lat: -22.9068, lng: -43.1729 },
-  "Belo Horizonte": { lat: -19.9167, lng: -43.9345 },
-  "Curitiba": { lat: -25.4284, lng: -49.2733 },
-  "Brasília": { lat: -15.7939, lng: -47.8828 },
-  "Salvador": { lat: -12.9777, lng: -38.5016 },
-  "Fortaleza": { lat: -3.7319, lng: -38.5267 },
-  "Recife": { lat: -8.0476, lng: -34.877 },
-  "Goiânia": { lat: -16.6869, lng: -49.2648 },
-};
+import { BR_STATES, STATE_UFS, findCity, stateCenter } from "@/lib/brasil-locations";
+
+const CITIES: Record<string, { lat: number; lng: number }> = Object.fromEntries(
+  BR_STATES.flatMap((s) => s.cities.map((c) => [c.name, { lat: c.lat, lng: c.lng }]))
+);
 
 type Tab = "map" | "bulk";
 
 export function DiscoveryPage() {
   const app = useApp();
   const [tab, setTab] = useState<Tab>("map");
-  const [city, setCity] = useState("Porto Alegre");
+  const [state, setState] = useState("RS");
+const [city, setCity] = useState("Porto Alegre");
   const [radiusKm, setRadiusKm] = useState(15);
   const [mode, setMode] = useState<DrawMode>("circle");
   const [shape, setShape] = useState<AreaShape>({ type: "circle", center: CITIES["Porto Alegre"]!, radiusKm: 15 });
@@ -240,7 +234,7 @@ export function DiscoveryPage() {
 
   async function runArea(isContinue = false) {
     if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
-    const area = shape ?? { type: "circle" as const, center: CITIES[city]!, radiusKm };
+    const area = shape ?? { type: "circle" as const, center: findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state), radiusKm };
 
     if (isContinue) {
       setContinuing(true);
@@ -462,7 +456,7 @@ export function DiscoveryPage() {
         : "Atualizando dados cadastrais e contatos das empresas existentes..."
     );
 
-    const area = shape ?? { type: "circle" as const, center: CITIES[city]!, radiusKm };
+    const area = shape ?? { type: "circle" as const, center: findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state), radiusKm };
 
     try {
       const res = await updateDiscoveredSearch({
@@ -621,9 +615,9 @@ export function DiscoveryPage() {
       {tab === "map" ? (
         <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
           <AreaMap
-            center={shape?.type === "circle" ? shape.center : CITIES[city]!}
+            center={shape?.type === "circle" ? shape.center : findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state)}
             mode={mode}
-            shape={shape ?? { type: "circle", center: CITIES[city]!, radiusKm }}
+            shape={shape ?? { type: "circle", center: findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state), radiusKm }}
             onShape={(nextShape) => {
               setShape(nextShape);
               if (nextShape?.type === "circle") {
@@ -635,6 +629,28 @@ export function DiscoveryPage() {
 
           <div className="space-y-3.5 bg-card p-4 rounded-xl border">
             <label className="block text-xs font-semibold text-foreground">
+              Estado (UF)
+              <select
+                className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
+                value={state}
+                onChange={(e) => {
+                  const uf = e.target.value;
+                  setState(uf);
+                  const s = BR_STATES.find((x) => x.uf === uf);
+                  const nextCity = s?.capital ?? s?.cities[0]?.name ?? city;
+                  setCity(nextCity);
+                  setShape({ type: "circle", center: stateCenter(uf), radiusKm });
+                }}
+              >
+                {BR_STATES.map((s) => (
+                  <option key={s.uf} value={s.uf}>
+                    {s.uf} — {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block text-xs font-semibold text-foreground">
               Cidade / Município
               <select
                 className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
@@ -642,11 +658,14 @@ export function DiscoveryPage() {
                 onChange={(e) => {
                   const nextCity = e.target.value;
                   setCity(nextCity);
-                  setShape({ type: "circle", center: CITIES[nextCity]!, radiusKm });
+                  const c = findCity(state, nextCity);
+                  if (c) setShape({ type: "circle", center: { lat: c.lat, lng: c.lng }, radiusKm });
                 }}
               >
-                {Object.keys(CITIES).map((c) => (
-                  <option key={c}>{c}</option>
+                {(BR_STATES.find((s) => s.uf === state)?.cities ?? []).map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name}
+                  </option>
                 ))}
               </select>
             </label>
@@ -659,7 +678,7 @@ export function DiscoveryPage() {
                 onChange={(e) => {
                   const nextRadius = Number(e.target.value);
                   setRadiusKm(nextRadius);
-                  const currentCenter = shape?.type === "circle" ? shape.center : CITIES[city]!;
+                  const currentCenter = shape?.type === "circle" ? shape.center : (findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state));
                   setShape({ type: "circle", center: currentCenter, radiusKm: nextRadius });
                 }}
               >
@@ -1338,7 +1357,7 @@ export function DiscoveryPage() {
                     {/* Informações de contato e canais segregados */}
                     <div className="mt-3 space-y-1.5 text-xs border-t pt-2.5">
                       {/* WhatsApp Direto */}
-                      {(l.contactChannels?.whatsapp || (mainPhone && phoneDigits.length >= 10)) && (
+                      {(l.contactChannels?.whatsapp || (mainPhone && mainPhone.whatsappLikely && phoneDigits.length >= 10)) && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 text-foreground font-medium truncate">
                             <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />

@@ -25,9 +25,9 @@ const RESEARCH_SYSTEM = [
 
 const TERMS_SYSTEM = [
   "Você é o assistente de prospecção B2B da Alliar CRM.",
-  "Sua tarefa é expandir um segmento de mercado em termos de busca REALISTAS para encontrar empresas.",
-  "Retorne APENAS um array JSON de strings com até 12 termos: sinônimos, variações regionais e comerciais, especialidades e categorias relacionadas do MESMO segmento.",
-  "Inclua termos que as próprias empresas usam em seus sites para descrever seus serviços.",
+  "Sua tarefa é expandir um segmento de mercado em um conjunto AMPLO e REALISTA de termos de busca para encontrar o máximo de empresas do mesmo segmento.",
+  "Retorne APENAS um array JSON de strings com ATÉ 30 termos, sem repetições, cobrindo: sinônimos diretos, variações regionais e comerciais, especialidades do segmento, categorias relacionadas, termos que as próprias empresas usam em seus sites e formas alternativas de descrever os mesmos serviços.",
+  "Exemplo para 'clínica odontológica': consultório odontológico, centro odontológico, odontologia especializada, clínica de saúde bucal, implantodontia, ortodontia, odontopediatria, prótese dentária, endodontia, radiologia odontológica.",
   "Nunca invente empresas, contatos ou dados. Não inclua termos de outros segmentos. Resposta sem texto adicional.",
 ].join(" ");
 
@@ -58,7 +58,7 @@ function parseJsonStringArray(text: string): string[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((x): x is string => typeof x === "string" && x.trim().length > 1)
-      .slice(0, 12);
+      .slice(0, 32);
   } catch {
     return [];
   }
@@ -72,7 +72,7 @@ export const suggestB2BSearchTerms = createServerFn({ method: "POST" })
       .object({
         niche: z.string().min(2).max(120),
         city: z.string().max(100).optional(),
-        terms: z.array(z.string().max(120)).max(40).optional(),
+        terms: z.array(z.string().max(120)).max(80).optional(),
       })
       .parse(input),
   )
@@ -86,7 +86,7 @@ export const suggestB2BSearchTerms = createServerFn({ method: "POST" })
       ]);
       const terms = [...new Set([...parseJsonStringArray(text), ...(data.terms ?? [])])].slice(
         0,
-        20,
+        40,
       );
       return { terms, error: null as string | null };
     } catch (e) {

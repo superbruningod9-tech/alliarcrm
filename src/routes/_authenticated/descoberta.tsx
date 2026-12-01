@@ -137,6 +137,7 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   >([]);
   const [aiBusy, setAiBusy] = useState<"" | "terms" | "intent">("");
   const [aiTerms, setAiTerms] = useState<string[]>([]);
+  const [customTerm, setCustomTerm] = useState("");
   const [intentText, setIntentText] = useState("");
   const [intentPreview, setIntentPreview] = useState<{
     niches: string[]; terms: string[]; city: string | null; state: string | null;
@@ -305,7 +306,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
     try {
       const r = await discoverArea({
         data: {
-          niches: [...new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...aiTerms, ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])].filter(Boolean).slice(0, 8),
+          niches: [...new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])].filter(Boolean).slice(0, 5),
+          extraTerms: aiTerms.slice(0, 40),
           expand,
           area: area as never,
           enrich: false,
@@ -365,8 +367,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   async function runProgressiveExpansion() {
     if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
     const center = shape?.type === "circle" ? shape.center : CITIES[city]!;
-    const refinements = Array.from(new Set([...(aiTerms.length ? aiTerms : terms), ...niche.split(",").map((s) => s.trim()).filter(Boolean)]));
-    const niches = [...refinements, ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)].filter(Boolean);
+    const baseNiches = Array.from(new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])).filter(Boolean).slice(0, 5);
+    const extraTerms = Array.from(new Set([...(aiTerms.length ? aiTerms : terms), ...baseNiches])).filter(Boolean).slice(0, 40);
     const startRadius = shape?.type === "circle" ? shape.radiusKm : radiusKm;
     const radii = EXPANSION_SEQUENCE.filter((r) => r > Math.min(startRadius, 50));
     if (!radii.length) { toast.info("A área atual já cobre a expansão máxima configurada (50 km)."); return; }
@@ -384,7 +386,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         setProgressLog((p) => [...p, { radiusKm: radiusKmStep, newLeads: 0, duplicates: 0, raw: 0, cells: 0, hasMore: false }]);
         const r = await discoverArea({
           data: {
-            niches,
+            niches: baseNiches,
+            extraTerms,
             expand,
             area: { type: "circle" as const, center, radiusKm: radiusKmStep } as never,
             enrich: false,
@@ -865,53 +868,58 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
         </div>
       )}
 
-      {tab === "map" ? (
-        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-          <AreaMap
-            center={shape?.type === "circle" ? shape.center : CITIES[city]!}
-            mode={mode}
-            shape={shape ?? { type: "circle", center: CITIES[city]!, radiusKm }}
-            onShape={(nextShape) => {
-              setShape(nextShape);
-              if (nextShape?.type === "circle") {
-                setRadiusKm(Math.round(nextShape.radiusKm * 10) / 10);
-              }
-            }}
-            markers={mapLeads.map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
-            onMarkerClick={(i) => setSelectedMapLeadKey(mapLeads[i]?.key ?? null)}
-            selectedMarker={selectedMapIndex >= 0 ? selectedMapIndex : null}
-            emptyMessage="Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas."
-            tileProvider={mapProvider}
-            onTileError={() => {
-              if (mapProvider === "carto") {
-                setMapProvider("osm");
-                toast.info("Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.");
-              }
-            }}
-          />
+      {/* Mapa sempre visível para o vendedor, independentemente da aba ativa */}
+      <div className="rounded-xl border bg-card p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-primary" /> Mapa de prospecção · {mapLeads.length} empresa(s) com coordenadas</p>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
             <span>Mapa base: OpenStreetMap (sem chave).</span>
             <Button size="sm" variant={mapProvider === "carto" ? "default" : "outline"} onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
-              title="Camada visual opcional do CARTO. Não exige conta nem chave para o mapa básico; se falhar, volta ao OpenStreetMap automaticamente.">
-              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Usar camada visual CARTO"}
+              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap.">
+              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Camada visual CARTO (opcional)"}
             </Button>
           </div>
-          {selectedMapLead && (
-            <div className="rounded-xl border bg-card p-3 text-xs space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-semibold text-sm">{selectedMapLead.name}</p>
-                <Badge variant="secondary">Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100</Badge>
-              </div>
-              <p className="text-muted-foreground">{[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state].filter(Boolean).join(" · ") || "Endereço não informado"}</p>
-              <div className="flex flex-wrap gap-3">
-                <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {selectedMapLead.phones?.[0]?.national || "Sem telefone"}</span>
-                <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}</span>
-                {selectedMapLead.website && <a className="flex items-center gap-1 text-primary hover:underline" href={selectedMapLead.website} target="_blank" rel="noreferrer"><Globe className="h-3 w-3" /> Site oficial</a>}
-              </div>
-              <p className="text-[10px] text-muted-foreground">Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em {selectedMapLead.lastDiscoveredAt ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR") : "data não registrada"}</p>
+        </div>
+        <AreaMap
+          center={shape?.type === "circle" ? shape.center : CITIES[city]!}
+          mode={mode}
+          shape={shape ?? { type: "circle", center: CITIES[city]!, radiusKm }}
+          onShape={(nextShape) => {
+            setShape(nextShape);
+            if (nextShape?.type === "circle") setRadiusKm(Math.round(nextShape.radiusKm * 10) / 10);
+          }}
+          markers={mapLeads.map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
+          onMarkerClick={(i) => setSelectedMapLeadKey(mapLeads[i]?.key ?? null)}
+          selectedMarker={selectedMapIndex >= 0 ? selectedMapIndex : null}
+          emptyMessage="Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas."
+          tileProvider={mapProvider}
+          onTileError={() => {
+            if (mapProvider === "carto") {
+              setMapProvider("osm");
+              toast.info("Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.");
+            }
+          }}
+          height={320}
+        />
+        {selectedMapLead && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold">{selectedMapLead.name}</p>
+              <Badge variant="secondary">Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100</Badge>
             </div>
-          )}
+            <p className="text-muted-foreground">{[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state].filter(Boolean).join(" · ") || "Endereço não informado"}</p>
+            <div className="flex flex-wrap gap-3">
+              <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {selectedMapLead.phones?.[0]?.national || "Sem telefone"}</span>
+              <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}</span>
+              {selectedMapLead.website && <a className="flex items-center gap-1 text-primary hover:underline" href={selectedMapLead.website} target="_blank" rel="noreferrer"><Globe className="h-3 w-3" /> Site oficial</a>}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em {selectedMapLead.lastDiscoveredAt ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR") : "data não registrada"}</p>
+          </div>
+        )}
+      </div>
 
+      {tab === "map" ? (
+        <div>
           <div className="space-y-3.5 bg-card p-4 rounded-xl border">
             <label className="block text-xs font-semibold text-foreground">
               Cidade / Município
@@ -1023,21 +1031,47 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
                 Sugerir termos com IA
               </Button>
               {aiTerms.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {aiTerms.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
-                      title="Remover termo sugerido"
-                      onClick={() => setAiTerms((p) => p.filter((x) => x !== t))}
-                    >
-                      {t} <span className="hover:text-destructive">×</span>
-                    </button>
-                  ))}
+                <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold">{aiTerms.length} termos similares sugeridos (usados na busca)</p>
+                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => setAiTerms([])}>Limpar</Button>
+                  </div>
+                  <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
+                    {aiTerms.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
+                        title="Remover termo sugerido"
+                        onClick={() => setAiTerms((p) => p.filter((x) => x !== t))}
+                      >
+                        {t} <span className="hover:text-destructive">×</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Input
+                      className="h-7 text-[11px]"
+                      placeholder="Adicionar termo manualmente"
+                      value={customTerm}
+                      onChange={(e) => setCustomTerm(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && customTerm.trim()) {
+                          e.preventDefault();
+                          setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
+                          setCustomTerm("");
+                        }
+                      }}
+                    />
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-[10px]" onClick={() => {
+                      if (!customTerm.trim()) return;
+                      setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
+                      setCustomTerm("");
+                    }}>Adicionar</Button>
+                  </div>
                 </div>
               )}
-              <p className="text-[10px] text-muted-foreground">Termos sugeridos são variações do mesmo segmento. Clique em um termo para removê-lo; eles entram na próxima pesquisa.</p>
+              <p className="text-[10px] text-muted-foreground">A IA gera até 30 variações do mesmo segmento. Remova as irrelevantes e adicione termos próprios; todos entram automaticamente na próxima busca.</p>
             </div>
 
             <label className="block text-xs font-semibold text-foreground">

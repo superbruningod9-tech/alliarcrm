@@ -32,6 +32,8 @@ const areaInput = z.object({
   googlePlacesKey: z.string().optional(),
   /** Autorização explícita do usuário para usar provedores pagos (cobrança por consulta). */
   allowPaid: z.boolean().default(false),
+  /** Termos adicionais sugeridos pela IA (sinônimos/especialidades do mesmo segmento). */
+  extraTerms: z.array(z.string().trim().min(1).max(120)).max(40).optional(),
   cursor: z.object({
     pendingCells: z.array(z.object({
       id: z.string(),
@@ -211,7 +213,7 @@ export const discoverArea = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => areaInput.parse(input))
   .handler(async ({ data, context }): Promise<DiscoverAreaResult> => {
     const niche = data.expand ? expandNiches(data.niches) : { label: data.niches.join(", "), synonyms: data.niches, osm: [] as string[] };
-    const keywords = Array.from(new Set([...data.niches, ...niche.synonyms]));
+    const keywords = Array.from(new Set([...data.niches, ...niche.synonyms, ...(data.extraTerms ?? []).slice(0, 16)]));
 
     // 1. Resolução de Bounding Box e Limites Administrativos Reais (Cidade inteira, Bairro, Raio ou Polígono)
     let city = data.city;

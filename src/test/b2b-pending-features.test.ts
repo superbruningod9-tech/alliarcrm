@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { parseSmartCsv, applyMapping, validateImportedRow } from "../lib/discovery/smart-import";
 import { searchCnae, findCnaeByCode } from "../lib/discovery/cnae-catalog";
-import { nextRadius, shouldExpand, buildHeatGrid } from "../lib/discovery/geo-expansion";
+import { nextRadius, shouldExpand } from "../lib/discovery/geo-expansion";
 // @ts-ignore
-import { buildHeatGrid as bhg } from "../lib/discovery/heat-map";
+import { buildHeatGrid } from "../lib/discovery/heat-map";
 import { buildComparison } from "../lib/discovery/lead-comparison";
 
 describe("Smart import", () => {
@@ -62,7 +62,7 @@ describe("Geo expansion", () => {
 
 describe("Heat map", () => {
   it("buildHeatGrid agrupa por célula", () => {
-    const g = bhg([{ lat: -30.0, lng: -51.0, weight: 1 }, { lat: -30.0, lng: -51.0, weight: 1 }, { lat: -23.0, lng: -46.0, weight: 1 }]);
+    const g = buildHeatGrid([{ lat: -30.0, lng: -51.0, weight: 1 }, { lat: -30.0, lng: -51.0, weight: 1 }, { lat: -23.0, lng: -46.0, weight: 1 }]);
     expect(g.totalCount).toBe(3);
     expect(g.maxCount).toBe(2);
     expect(g.cells.length).toBe(2);

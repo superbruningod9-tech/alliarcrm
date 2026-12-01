@@ -33,25 +33,50 @@ export const STAGES: { id: Stage; label: string }[] = [
 
 export type Event = { at: string; kind: 'msg' | 'call' | 'proposta' | 'audio' | 'pix' | 'nota'; text: string };
 
+export type LeadSocials = {
+  linkedin?: string;
+  instagram?: string;
+  facebook?: string;
+  twitter?: string;
+  website?: string;
+  whatsapp?: string;
+};
+
+export type LeadQSA = {
+  nome: string;
+  qualificacao: string;
+  pais_origem?: string;
+};
+
 export type Lead = {
   id: string;
   contactId?: string | undefined;
   name: string;
   company: string;
   phone: string;
-  cnpj?: string;
+  cnpj?: string | undefined;
   value: number;
   stage: Stage;
   temp: 'quente' | 'morno' | 'frio';
   priority: 'alta' | 'média' | 'baixa';
   owner: string;
-  ownerId?: string;
-  ownerAvatar?: string;
+  ownerId?: string | undefined;
+  ownerAvatar?: string | undefined;
   lastContact: string;
   createdAt: string;
   updatedAt: string;
-  proposalOpen?: boolean;
+  proposalOpen?: boolean | undefined;
   timeline: Event[];
+  // Campos B2B enriquecidos
+  email?: string | undefined;
+  domain?: string | undefined;
+  city?: string | undefined;
+  socials?: LeadSocials | undefined;
+  qsa?: LeadQSA[] | undefined;
+  porte?: string | undefined;
+  capital_social?: number | undefined;
+  origem?: string | undefined;
+  confidenceScore?: number | undefined;
 };
 
 type Settings = {
@@ -152,7 +177,7 @@ function useStateData() {
               text: e.text,
               at: new Date(e.created_at).toLocaleString('pt-BR'),
             })),
-        })),
+        } as Lead)),
         settings: settings.data,
         prefs: prefs.data,
         roles: roles.data ?? [],

@@ -469,8 +469,8 @@ export const discoverArea = createServerFn({ method: "POST" })
     if (data.enrich && leads.length > 0) {
       try {
         leads = await enrichLeadsBatch(leads, {
-          concurrency: 3,
-          delayMs: 200,
+          concurrency: 5,
+          delayMs: 80,
           googleKey: resolvedGoogleKey,
         });
       } catch (err) {
@@ -490,7 +490,8 @@ export const discoverArea = createServerFn({ method: "POST" })
       });
     }
 
-    leads = leads.slice(0, 300);
+    // Limite ampliado para 600 (o dobro) para exibir mais empresas na mesma área de busca.
+    leads = leads.slice(0, 600);
 
     // 11. Agregação do cursor para continuidade da varredura
     const nextPending = [
@@ -621,7 +622,7 @@ export const discoverMultiArea = createServerFn({ method: "POST" })
   });
 export const discoverBulk = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ text: z.string().max(60_000), city: z.string().optional() }).parse(input))
+  .inputValidator((input: unknown) => bulkInput.parse(input))
   .handler(async ({ data }): Promise<{ leads: MasterLead[]; pendingNames: string[]; error: string | null }> => {
     const entries = parseBulkList(data.text, 60);
     const recs: RawRecord[] = [];

@@ -186,10 +186,24 @@ export async function searchGooglePlacesMultiQuadrant(
   let realInitialQueue: Cell[] | undefined = Array.isArray(initialQueue) ? initialQueue : undefined;
   let realFetch = typeof initialQueue === "function" ? initialQueue : fetchImpl;
 
+  // Deduplica palavras-chave preservando a ordem (evita consultas repetidas por maiúsculas/acentos)
+  const uniqueKeywords: string[] = [];
+  const seenKw = new Set<string>();
+  for (const kw of keywords) {
+    const clean = kw.trim();
+    if (!clean) continue;
+    const norm = clean.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (!seenKw.has(norm)) {
+      seenKw.add(norm);
+      uniqueKeywords.push(clean);
+    }
+  }
+
   // Sem chave Google: executa cascata complementar (Overpass + Nominatim) tratando falhas isoladamente.
   if (!apiKey || !apiKey.trim()) {
     const combined: RawRecord[] = [];
     const seen = new Set<string>();
+    const executedQueries = new Set<string>();
 
     const pushUnique = (records: RawRecord[]) => {
       for (const r of records) {
@@ -224,11 +238,17 @@ export async function searchGooglePlacesMultiQuadrant(
       }
     };
 
-    await runSource("Overpass", () => searchOverpass(bbox, [], keywords, realFetch));
+    await runSource("Overpass", () => searchOverpass(bbox, [], uniqueKeywords, realFetch));
 
-    // Mesmo quando Overpass retorna resultados parciais, complementa com Nominatim até maxItems
-    if (combined.length < maxItems && keywords.length > 0) {
-      await runSource("Nominatim", () => searchNominatim(keywords.join(" "), city, bbox, Math.min(100, maxItems), realFetch));
+    // Mesmo quando Overpass retorna resultados parciais, complementa com Nominatim usando os termos principais sem repetição
+    if (combined.length < maxItems && uniqueKeywords.length > 0) {
+      for (const kw of uniqueKeywords.slice(0, 2)) {
+        if (combined.length >= maxItems) break;
+        const qKey = `nominatim:${kw.toLowerCase()}:${city.toLowerCase()}`;
+        if (executedQueries.has(qKey)) continue;
+        executedQueries.add(qKey);
+        await runSource(`Nominatim(${kw})`, () => searchNominatim(kw, city, bbox, Math.min(100, maxItems), realFetch));
+      }
     }
 
     const items = combined.slice(0, maxItems);
@@ -241,7 +261,8 @@ export async function searchGooglePlacesMultiQuadrant(
     return result;
   }
 
-  const primaryKeywords = keywords.slice(0, 3);
+  const primaryKeywords = uniqueKeywords.slice(0, 4);
+  const executedCellQueries = new Set<string>();
 
   const quadRes = await runQuadtree<RawRecord>(
     bbox,
@@ -249,6 +270,9 @@ export async function searchGooglePlacesMultiQuadrant(
       const cellResults: RawRecord[] = [];
       for (const kw of primaryKeywords) {
         const query = `${kw} em ${city} Brasil`;
+        const qKey = `${cell.id}:${query.toLowerCase()}`;
+        if (executedCellQueries.has(qKey)) continue;
+        executedCellQueries.add(qKey);
         const places = await searchGooglePlacesNew({ query, apiKey, bbox: cell, pageSize: 20, maxPages: 2 }, realFetch);
         cellResults.push(...places);
         if (cellResults.length >= 35) break;

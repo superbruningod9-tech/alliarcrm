@@ -139,13 +139,13 @@ function InboxPage() {
     return (
       <div className="mx-auto max-w-5xl space-y-4">
         <PageHeader title="Conversas WhatsApp" sub="Atendimento e histórico em tempo real" />
-        <div className="rounded-2xl border border-[#E0D5C3] bg-[#FFFDF9] p-12 text-center shadow-xs">
-          <MessageSquare className="mx-auto size-12 text-[#C25E38]/50 mb-3" />
-          <h3 className="text-lg font-bold text-[#2B2520]">Nenhum cliente cadastrado ainda</h3>
-          <p className="text-sm text-[#7A6F62] max-w-md mx-auto mt-1 mb-6">
+        <div className="rounded-2xl border border-border bg-card p-12 text-center shadow-xs">
+          <MessageSquare className="mx-auto size-12 text-primary/50 mb-3" />
+          <h3 className="text-lg font-bold text-foreground">Nenhum cliente cadastrado ainda</h3>
+          <p className="text-sm text-muted-foreground max-w-md mx-auto mt-1 mb-6">
             Adicione seu primeiro lead pelo Funil de Vendas ou pela aba Contatos com telefone para iniciar conversas.
           </p>
-          <Button asChild className="bg-[#C25E38] hover:bg-[#A84F2E] text-white">
+          <Button asChild className="bg-primary hover:bg-[#A84F2E] text-white">
             <Link to="/pipeline">Ir para o Funil de Vendas</Link>
           </Button>
         </div>
@@ -252,7 +252,7 @@ function InboxPage() {
       >
         <div className="flex items-center gap-2">
           {cleanPhone && (
-            <Button asChild size="sm" variant="outline" className="text-xs border-[#25D366] text-[#128C7E] hover:bg-[#25D366]/10">
+            <Button asChild size="sm" variant="outline" className="text-xs border-[#25D366] text-[#128C7E] hover:bg-emerald-500/10">
               <a href={`https://wa.me/${cleanPhone}`} target="_blank" rel="noreferrer">
                 <ExternalLink className="mr-1.5 size-3.5" /> Abrir no WhatsApp Web
               </a>
@@ -264,7 +264,7 @@ function InboxPage() {
         </div>
       </PageHeader>
 
-      <div className="grid h-[calc(100vh-12rem)] grid-cols-1 overflow-hidden rounded-2xl border border-[#E0D5C3] bg-[#FFFDF9] shadow-sm md:grid-cols-[280px_1fr_300px]">
+      <div className="grid h-[calc(100vh-12rem)] grid-cols-1 overflow-hidden rounded-2xl border border-border bg-card shadow-sm md:grid-cols-[280px_1fr_300px]">
         {/* COLUNA ESQUERDA: LISTA DE CLIENTES */}
         <div className="flex flex-col border-r border-[#EAE2D5] bg-[#FBF9F5]">
           <div className="p-3 border-b border-[#EAE2D5]">
@@ -291,21 +291,21 @@ function InboxPage() {
                   }}
                   className={cn(
                     "w-full p-3 text-left transition-colors flex items-start gap-3 hover:bg-[#F3EDE2]",
-                    isSelected && "bg-[#EFE8DC] font-medium"
+                    isSelected && "bg-muted font-medium"
                   )}
                 >
-                  <div className="size-8 rounded-full bg-[#C25E38]/15 text-[#C25E38] font-bold text-xs grid place-items-center shrink-0 mt-0.5">
+                  <div className="size-8 rounded-full bg-primary/15 text-primary font-bold text-xs grid place-items-center shrink-0 mt-0.5">
                     {l.name.slice(0, 1).toUpperCase()}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
-                      <span className="truncate text-xs font-semibold text-[#2B2520]">
+                      <span className="truncate text-xs font-semibold text-foreground">
                         {l.name}
                       </span>
                       {l.temp && (
                         <span
                           className={cn(
-                            "text-[9px] px-1.5 py-0.2 rounded-full font-bold uppercase",
+                            "text-[11px] px-1.5 py-0.2 rounded-full font-bold uppercase",
                             l.temp === "quente"
                               ? "bg-rose-100 text-rose-700"
                               : l.temp === "morno"
@@ -317,10 +317,10 @@ function InboxPage() {
                         </span>
                       )}
                     </div>
-                    <div className="truncate text-[11px] text-[#7A6F62]">
+                    <div className="truncate text-[11px] text-muted-foreground">
                       {l.company || "Sem empresa"}
                     </div>
-                    <div className="truncate text-[10px] font-mono text-[#9C9082]">
+                    <div className="truncate text-[11px] font-mono text-muted-foreground">
                       {l.phone || "Sem telefone"}
                     </div>
                   </div>
@@ -335,17 +335,17 @@ function InboxPage() {
           {/* TOPO DO CHAT */}
           <div className="flex items-center justify-between border-b border-[#EAE2D5] bg-white px-4 py-2.5">
             <div className="flex items-center gap-3">
-              <div className="size-9 rounded-full bg-[#166534]/15 text-[#166534] font-bold text-sm grid place-items-center">
+              <div className="size-9 rounded-full bg-emerald-600/15 text-emerald-600 font-bold text-sm grid place-items-center">
                 {lead.name.slice(0, 1).toUpperCase()}
               </div>
               <div>
                 <button
                   onClick={() => select(lead.id)}
-                  className="text-sm font-bold text-[#2B2520] hover:text-[#C25E38] flex items-center gap-1.5"
+                  className="text-sm font-bold text-foreground hover:text-primary flex items-center gap-1.5"
                 >
                   {lead.name}
                 </button>
-                <div className="text-[11px] text-[#7A6F62] flex items-center gap-2">
+                <div className="text-[11px] text-muted-foreground flex items-center gap-2">
                   <span>{lead.phone || "Telefone não cadastrado"}</span>
                   {lead.company && <span>· {lead.company}</span>}
                 </div>
@@ -357,7 +357,7 @@ function InboxPage() {
               <Dialog open={replyDialogOpen} onOpenChange={setReplyDialogOpen}>
                 <DialogTrigger asChild>
                   <Button size="sm" variant="outline" className="text-xs h-8 border-[#DED4C5]">
-                    <PlusCircle className="mr-1 size-3.5 text-[#166534]" /> + Resposta do Cliente
+                    <PlusCircle className="mr-1 size-3.5 text-emerald-600" /> + Resposta do Cliente
                   </Button>
                 </DialogTrigger>
                 <DialogContent>
@@ -377,7 +377,7 @@ function InboxPage() {
                     <Button
                       onClick={handleSaveClientReply}
                       disabled={busy === "receive" || !replyText.trim()}
-                      className="bg-[#166534] text-white hover:bg-[#114B26]"
+                      className="bg-emerald-600 text-white hover:bg-emerald-700"
                     >
                       {busy === "receive" ? "Salvando…" : "Salvar no Histórico"}
                     </Button>
@@ -392,13 +392,13 @@ function InboxPage() {
                 className="text-xs h-8 border-[#DED4C5]"
                 onClick={() => void nav({ to: "/dialer" })}
               >
-                <Phone className="mr-1 size-3.5 text-[#C25E38]" /> Discador
+                <Phone className="mr-1 size-3.5 text-primary" /> Discador
               </Button>
 
               {/* Enviar proposta / PIX */}
               <Button
                 size="sm"
-                className="text-xs h-8 bg-[#C25E38] hover:bg-[#A84F2E] text-white"
+                className="text-xs h-8 bg-primary hover:bg-[#A84F2E] text-white"
                 onClick={() => {
                   select(lead.id);
                   setTimeout(() => window.dispatchEvent(new Event("alliar:pix")), 50);
@@ -413,16 +413,16 @@ function InboxPage() {
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {msgs.isPending ? (
               <div className="py-20 text-center">
-                <Loader2 className="mx-auto size-6 animate-spin text-[#C25E38]" />
-                <p className="mt-2 text-xs text-[#7A6F62]">Carregando conversas do cliente…</p>
+                <Loader2 className="mx-auto size-6 animate-spin text-primary" />
+                <p className="mt-2 text-xs text-muted-foreground">Carregando conversas do cliente…</p>
               </div>
             ) : !msgs.data?.length ? (
               <div className="py-16 text-center max-w-sm mx-auto space-y-3">
-                <div className="size-12 rounded-full bg-[#EFE8DC] text-[#C25E38] grid place-items-center mx-auto">
+                <div className="size-12 rounded-full bg-muted text-primary grid place-items-center mx-auto">
                   <MessageSquare className="size-6" />
                 </div>
-                <h4 className="text-sm font-bold text-[#2B2520]">Nenhuma mensagem registrada ainda</h4>
-                <p className="text-xs text-[#7A6F62] leading-relaxed">
+                <h4 className="text-sm font-bold text-foreground">Nenhuma mensagem registrada ainda</h4>
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   Digite sua mensagem abaixo para registrar no sistema e abrir diretamente no WhatsApp de <strong>{lead.name}</strong>.
                 </p>
               </div>
@@ -436,14 +436,14 @@ function InboxPage() {
                       "max-w-[80%] rounded-2xl p-3.5 shadow-2xs text-xs sm:text-sm leading-relaxed transition-all",
                       isOut
                         ? "ml-auto bg-[#E7F8EE] border border-[#B9EAC8] text-[#134E27] rounded-tr-xs"
-                        : "mr-auto bg-white border border-[#E7DED0] text-[#2B2520] rounded-tl-xs"
+                        : "mr-auto bg-white border border-[#E7DED0] text-foreground rounded-tl-xs"
                     )}
                   >
                     <div className="whitespace-pre-wrap">{m.body}</div>
                     <div
                       className={cn(
-                        "mt-1.5 flex items-center gap-1.5 text-[10px]",
-                        isOut ? "justify-end text-[#166534]/70" : "text-[#7A6F62]"
+                        "mt-1.5 flex items-center gap-1.5 text-[11px]",
+                        isOut ? "justify-end text-emerald-600/70" : "text-muted-foreground"
                       )}
                     >
                       <span>
@@ -478,7 +478,7 @@ function InboxPage() {
                 key={idx}
                 type="button"
                 onClick={() => setText(s)}
-                className="shrink-0 rounded-full border border-[#E0D5C3] bg-[#F7F3EB] px-2.5 py-1 text-[11px] text-[#554D43] hover:bg-[#EFE8DC] transition-colors"
+                className="shrink-0 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] text-[#554D43] hover:bg-muted transition-colors"
               >
                 {s}
               </button>
@@ -504,7 +504,7 @@ function InboxPage() {
               <Button
                 type="submit"
                 disabled={busy === "send" || !text.trim()}
-                className="h-10 px-4 rounded-xl bg-[#25D366] hover:bg-[#20BA5A] text-white font-bold cursor-pointer disabled:opacity-50"
+                className="h-10 px-4 rounded-xl bg-emerald-500 hover:bg-[#20BA5A] text-white font-bold cursor-pointer disabled:opacity-50"
               >
                 {busy === "send" ? (
                   <Loader2 className="size-4 animate-spin" />
@@ -516,18 +516,18 @@ function InboxPage() {
               </Button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-[#7A6F62] px-1">
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
               <label className="flex items-center gap-1.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={openInWhatsApp}
                   onChange={(e) => setOpenInWhatsApp(e.target.checked)}
-                  className="rounded border-[#DED4C5] text-[#166534] focus:ring-[#166534]"
+                  className="rounded border-[#DED4C5] text-emerald-600 focus:ring-[#166534]"
                 />
                 <span>Abrir WhatsApp Web automaticamente ao enviar</span>
               </label>
 
-              <span className="text-[10px] text-[#9C9082]">
+              <span className="text-[11px] text-muted-foreground">
                 As mensagens são registradas permanentemente no histórico do CRM.
               </span>
             </div>
@@ -537,11 +537,11 @@ function InboxPage() {
         {/* COLUNA DIREITA: COPILOTO IA E FICHA RÁPIDA */}
         <aside className="flex flex-col border-l border-[#EAE2D5] bg-[#FBF9F5] p-4 space-y-4 overflow-y-auto">
           {/* COPILOTO IA */}
-          <div className="rounded-xl border border-[#E0D5C3] bg-white p-4 space-y-2.5 shadow-2xs">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#C25E38]">
-              <Bot className="size-4 text-[#C25E38]" /> Copiloto IA de Vendas
+          <div className="rounded-xl border border-border bg-white p-4 space-y-2.5 shadow-2xs">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
+              <Bot className="size-4 text-primary" /> Copiloto IA de Vendas
             </div>
-            <p className="text-xs text-[#7A6F62] leading-relaxed">
+            <p className="text-xs text-muted-foreground leading-relaxed">
               Analisa a conversa e sugere respostas perspicazes para quebrar objeções e avançar a venda.
             </p>
             <Button
@@ -549,7 +549,7 @@ function InboxPage() {
               variant="outline"
               onClick={suggest}
               disabled={busy === "ai"}
-              className="w-full text-xs border-[#C25E38]/30 text-[#C25E38] hover:bg-[#C25E38]/10"
+              className="w-full text-xs border-[#C25E38]/30 text-primary hover:bg-primary/10"
             >
               {busy === "ai" ? (
                 <Loader2 className="mr-1.5 size-3.5 animate-spin" />
@@ -561,13 +561,13 @@ function InboxPage() {
 
             {tip && (
               <div className="mt-2 space-y-2">
-                <div className="whitespace-pre-wrap rounded-lg bg-[#F7F3EB] p-3 text-xs text-[#2B2520] border border-[#E0D5C3]">
+                <div className="whitespace-pre-wrap rounded-lg bg-background p-3 text-xs text-foreground border border-border">
                   {tip}
                 </div>
                 <Button
                   size="sm"
                   onClick={() => setText(tip)}
-                  className="w-full text-xs bg-[#C25E38] hover:bg-[#A84F2E] text-white"
+                  className="w-full text-xs bg-primary hover:bg-[#A84F2E] text-white"
                 >
                   Inserir no chat
                 </Button>
@@ -583,7 +583,7 @@ function InboxPage() {
               </span>
               <button
                 onClick={() => select(lead.id)}
-                className="text-[11px] font-bold text-[#C25E38] hover:underline"
+                className="text-[11px] font-bold text-primary hover:underline"
               >
                 Abrir Completa
               </button>
@@ -591,8 +591,8 @@ function InboxPage() {
 
             <div className="space-y-2 text-xs">
               <div>
-                <span className="text-[#9C9082] block text-[10px]">Valor da Negociação</span>
-                <span className="font-bold text-[#166534] text-sm">
+                <span className="text-muted-foreground block text-[11px]">Valor da Negociação</span>
+                <span className="font-bold text-emerald-600 text-sm">
                   {new Intl.NumberFormat("pt-BR", {
                     style: "currency",
                     currency: "BRL",
@@ -601,21 +601,21 @@ function InboxPage() {
               </div>
 
               <div>
-                <span className="text-[#9C9082] block text-[10px]">Etapa do Funil</span>
-                <span className="font-semibold text-[#2B2520] capitalize">
+                <span className="text-muted-foreground block text-[11px]">Etapa do Funil</span>
+                <span className="font-semibold text-foreground capitalize">
                   {lead.stage}
                 </span>
               </div>
 
               <div>
-                <span className="text-[#9C9082] block text-[10px]">Telefone Principal</span>
-                <span className="font-mono text-[#2B2520]">{lead.phone || "Não informado"}</span>
+                <span className="text-muted-foreground block text-[11px]">Telefone Principal</span>
+                <span className="font-mono text-foreground">{lead.phone || "Não informado"}</span>
               </div>
 
               {lead.company && (
                 <div>
-                  <span className="text-[#9C9082] block text-[10px]">Empresa</span>
-                  <span className="font-semibold text-[#2B2520]">{lead.company}</span>
+                  <span className="text-muted-foreground block text-[11px]">Empresa</span>
+                  <span className="font-semibold text-foreground">{lead.company}</span>
                 </div>
               )}
             </div>

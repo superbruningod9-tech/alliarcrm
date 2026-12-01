@@ -3,6 +3,9 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Columns3,
   GraduationCap,
+  Activity,
+  BookOpen,
+  Globe,
   Gift,
   Headset,
   Home,
@@ -27,6 +30,8 @@ import {
   Sparkles,
   Building2,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useApp } from "@/lib/store";
@@ -41,6 +46,12 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { LeadSheet } from "./LeadSheet";
 import { beep } from "@/lib/rules";
 import { CompanySetup } from "./CompanySetup";
@@ -84,6 +95,7 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Comercial & CRM",
     items: [
       { to: "/pipeline", label: "Funil", icon: Columns3 },
+      { to: "/saude", label: "Saúde do CRM", icon: Activity },
       { to: "/contatos", label: "Contatos", icon: Contact },
       { to: "/propostas", label: "Propostas", icon: FileText },
       { to: "/portal", label: "Pós-venda", icon: Headset },
@@ -94,9 +106,11 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Crescimento & Automação",
     items: [
       { to: "/prospeccao", label: "Prospecção B2B", icon: Compass },
+      { to: "/mercado", label: "Inteligência de Mercado", icon: Globe },
       { to: "/forms", label: "Questionários & Forms", icon: ClipboardList },
       { to: "/workflows", label: "Automações & Nós", icon: GitBranch },
       { to: "/treino", label: "Treino com IA", icon: GraduationCap },
+      { to: "/academia", label: "Academia de Vendas", icon: BookOpen },
       { to: "/integracoes", label: "Integrações", icon: Plug },
     ],
   },
@@ -150,8 +164,25 @@ export function Shell({ children }: { children: ReactNode }) {
   const [cmd, setCmd] = useState(false);
   const [tour, setTour] = useState(0);
 
-  // Menu unificado, recolhido/oculto por padrão
+  // Menu mobile (gaveta) e sidebar desktop recolhível com preferência persistida
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("alliar:sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("alliar:sidebar_collapsed", String(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Fecha o menu ao trocar de rota
   useEffect(() => {
@@ -206,27 +237,200 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [app.leads, app.select]);
 
-  return (
-    <div className="min-h-screen bg-background font-sans antialiased flex flex-col relative w-full overflow-x-hidden premium-card">
-      {/* MENU LATERAL SLIDE-OVER (GAVETA UNIFICADA, OCULTO POR PADRÃO) */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-50 flex animate-in fade-in duration-150">
-          {/* BACKDROP ESCURECIDO */}
-          <div
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity"
-            onClick={() => setMenuOpen(false)}
-            aria-hidden="true"
-          />
+  const renderNavContent = (isCollapsed: boolean, onNavigate?: () => void) => (
+    <>
+      {/* BUSCA RÁPIDA */}
+      {isCollapsed ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={() => {
+                onNavigate?.();
+                setCmd(true);
+              }}
+              className="mb-4 flex items-center justify-center rounded-xl border border-sidebar-border bg-background/80 p-2 text-muted-foreground hover:bg-background hover:text-foreground transition-all shadow-2xs w-full"
+              aria-label="Buscar ou comandar (⌘K)"
+            >
+              <Search className="size-4 shrink-0" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">Buscar ou comandar (⌘K)</TooltipContent>
+        </Tooltip>
+      ) : (
+        <button
+          onClick={() => {
+            onNavigate?.();
+            setCmd(true);
+          }}
+          className="mb-4 flex items-center gap-2 rounded-xl border border-sidebar-border bg-background/80 px-3 py-2 text-xs text-muted-foreground hover:bg-background hover:text-foreground transition-all shadow-2xs w-full"
+        >
+          <Search className="size-3.5 text-muted-foreground shrink-0" />
+          <span className="truncate">Buscar ou comandar…</span>
+          <kbd className="ml-auto text-[10px] font-mono bg-muted/70 px-1.5 py-0.5 rounded border">⌘K</kbd>
+        </button>
+      )}
 
-          {/* PAINEL LATERAL DO MENU */}
-          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar p-4 shadow-2xl animate-in slide-in-from-left duration-200">
-            {/* CABEÇALHO DO MENU */}
-            <div className="mb-3 flex items-center justify-between pb-3 border-b border-sidebar-border/70">
-              <Link
-                to="/dashboard"
-                onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-2.5 group min-w-0"
-              >
+      {/* ITENS AGRUPADOS POR CATEGORIA */}
+      <div className="flex-1 space-y-4 overflow-y-auto pr-0.5">
+        {NAV_SECTIONS.map((sec) => {
+          const visibleItems = sec.items.filter(
+            (n) => (!n.full || app.view === "completo") && (!n.team || app.structure === "equipe")
+          );
+          if (!visibleItems.length) return null;
+
+          return (
+            <div key={sec.title} className="space-y-1">
+              {!isCollapsed && (
+                <h4 className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60 select-none">
+                  {sec.title}
+                </h4>
+              )}
+              <div className="space-y-0.5">
+                {visibleItems.map((n) => {
+                  const isActive = path === n.to;
+                  const linkEl = (
+                    <Link
+                      key={n.to}
+                      to={n.to}
+                      onClick={() => onNavigate?.()}
+                      className={cn(
+                        "group flex items-center rounded-xl text-xs font-medium transition-all duration-150",
+                        isCollapsed ? "justify-center p-2.5" : "gap-2.5 px-2.5 py-2 hover:translate-x-0.5",
+                        isActive
+                          ? "bg-primary text-primary-foreground font-semibold shadow-sm shadow-primary/20"
+                          : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                      )}
+                    >
+                      <n.icon
+                        className={cn(
+                          "size-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
+                          isActive ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"
+                        )}
+                      />
+                      {!isCollapsed && <span className="truncate">{n.label}</span>}
+                      {!isCollapsed && n.badge && (
+                        <span className="ml-auto rounded-full bg-primary/20 px-1.5 py-0.2 text-[9px] font-bold">
+                          {n.badge}
+                        </span>
+                      )}
+                    </Link>
+                  );
+
+                  if (isCollapsed) {
+                    return (
+                      <Tooltip key={n.to}>
+                        <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
+                        <TooltipContent side="right" className="font-medium">
+                          {n.label}
+                        </TooltipContent>
+                      </Tooltip>
+                    );
+                  }
+                  return linkEl;
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* RODAPÉ DO MENU */}
+      <div className="mt-auto border-t border-sidebar-border/70 pt-3 space-y-1">
+        {!isCollapsed && (
+          <h4 className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/50 select-none">
+            Conta & Acessos
+          </h4>
+        )}
+        {FOOTER_NAV.map((n) => {
+          const isActive = path === n.to;
+          const linkEl = (
+            <Link
+              key={n.to}
+              to={n.to}
+              onClick={() => onNavigate?.()}
+              className={cn(
+                "group flex items-center rounded-xl text-xs font-medium transition-all duration-150",
+                isCollapsed ? "justify-center p-2.5" : "gap-2.5 px-2.5 py-2 hover:translate-x-0.5",
+                isActive
+                  ? "bg-primary text-primary-foreground font-semibold shadow-sm shadow-primary/20"
+                  : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              )}
+            >
+              <n.icon
+                className={cn(
+                  "size-4 shrink-0",
+                  isActive ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"
+                )}
+              />
+              {!isCollapsed && <span className="truncate">{n.label}</span>}
+            </Link>
+          );
+
+          if (isCollapsed) {
+            return (
+              <Tooltip key={n.to}>
+                <TooltipTrigger asChild>{linkEl}</TooltipTrigger>
+                <TooltipContent side="right" className="font-medium">
+                  {n.label}
+                </TooltipContent>
+              </Tooltip>
+            );
+          }
+          return linkEl;
+        })}
+
+        {app.structure === "equipe" && (
+          <Button
+            variant="ghost"
+            size="sm"
+            title="SOS do vendedor"
+            className={cn(
+              "w-full text-xs text-rose-500 hover:bg-rose-500/10 hover:text-rose-600 rounded-xl mt-1 h-8",
+              isCollapsed ? "justify-center px-0" : "justify-start"
+            )}
+            onClick={() => {
+              beep(440);
+              toast.warning("SOS enviado: seu gestor foi chamado para ajudar");
+            }}
+          >
+            <LifeBuoy className={cn("size-3.5", !isCollapsed && "mr-2")} />
+            {!isCollapsed && "SOS do vendedor"}
+          </Button>
+        )}
+
+        <Button
+          variant="ghost"
+          size="sm"
+          title="Rever tour guiado"
+          className={cn(
+            "w-full text-xs text-muted-foreground hover:text-foreground rounded-xl h-8",
+            isCollapsed ? "justify-center px-0" : "justify-start"
+          )}
+          onClick={() => {
+            onNavigate?.();
+            setTour(1);
+          }}
+        >
+          <HelpCircle className={cn("size-3.5", !isCollapsed && "mr-2")} />
+          {!isCollapsed && "Rever tour guiado"}
+        </Button>
+      </div>
+    </>
+  );
+
+  return (
+    <TooltipProvider delayDuration={120}>
+      <div className="min-h-screen bg-background font-sans antialiased flex relative w-full overflow-x-hidden">
+        {/* SIDEBAR DESKTOP RECOLHÍVEL PERSISTENTE */}
+        <aside
+          className={cn(
+            "hidden lg:flex flex-col sticky top-0 h-screen shrink-0 border-r border-sidebar-border bg-sidebar/95 backdrop-blur-sm transition-all duration-200 z-30",
+            collapsed ? "w-[72px] p-2.5" : "w-64 p-4"
+          )}
+        >
+          <div className={cn("mb-3 flex items-center pb-3 border-b border-sidebar-border/70", collapsed ? "justify-center" : "justify-between")}>
+            {!collapsed && (
+              <Link to="/dashboard" className="flex items-center gap-2.5 group min-w-0">
                 <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-tr from-primary to-amber-500 text-sm font-black text-primary-foreground shadow-sm shadow-primary/30 shrink-0">
                   A
                 </div>
@@ -240,162 +444,100 @@ export function Shell({ children }: { children: ReactNode }) {
                   <p className="text-[10px] text-muted-foreground leading-none truncate">CRM Comercial & B2B</p>
                 </div>
               </Link>
+            )}
 
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8 rounded-xl text-muted-foreground hover:text-foreground hover:bg-sidebar-accent"
-                onClick={() => setMenuOpen(false)}
-                title="Fechar menu"
-              >
-                <X className="size-4" />
-              </Button>
-            </div>
-
-            {/* BUSCA RÁPIDA */}
-            <button
-              onClick={() => {
-                setMenuOpen(false);
-                setCmd(true);
-              }}
-              className="mb-4 flex items-center gap-2 rounded-xl border border-sidebar-border bg-background/80 px-3 py-2 text-xs text-muted-foreground hover:bg-background hover:text-foreground transition-all shadow-2xs w-full"
-            >
-              <Search className="size-3.5 text-muted-foreground shrink-0" />
-              <span className="truncate">Buscar ou comandar…</span>
-              <kbd className="ml-auto text-[10px] font-mono bg-muted/70 px-1.5 py-0.5 rounded border">⌘K</kbd>
-            </button>
-
-            {/* ITENS AGRUPADOS POR CATEGORIA */}
-            <div className="flex-1 space-y-4 overflow-y-auto pr-1">
-              {NAV_SECTIONS.map((sec) => {
-                const visibleItems = sec.items.filter(
-                  (n) => (!n.full || app.view === "completo") && (!n.team || app.structure === "equipe")
-                );
-                if (!visibleItems.length) return null;
-
-                return (
-                  <div key={sec.title} className="space-y-1">
-                    <h4 className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60 select-none">
-                      {sec.title}
-                    </h4>
-                    <div className="space-y-0.5">
-                      {visibleItems.map((n) => {
-                        const isActive = path === n.to;
-                        return (
-                          <Link
-                            key={n.to}
-                            to={n.to}
-                            onClick={() => setMenuOpen(false)}
-                            className={cn(
-                              "group flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-all",
-                              isActive
-                                ? "bg-primary text-primary-foreground font-semibold shadow-sm shadow-primary/20"
-                                : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                            )}
-                          >
-                            <n.icon
-                              className={cn(
-                                "size-4 shrink-0 transition-transform group-hover:scale-105",
-                                isActive ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"
-                              )}
-                            />
-                            <span className="truncate">{n.label}</span>
-                            {n.badge && (
-                              <span className="ml-auto rounded-full bg-primary/20 px-1.5 py-0.2 text-[9px] font-bold">
-                                {n.badge}
-                              </span>
-                            )}
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* RODAPÉ DO MENU */}
-            <div className="mt-auto border-t border-sidebar-border/70 pt-3 space-y-1">
-              <h4 className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/50 select-none">
-                Conta & Acessos
-              </h4>
-              {FOOTER_NAV.map((n) => {
-                const isActive = path === n.to;
-                return (
-                  <Link
-                    key={n.to}
-                    to={n.to}
-                    onClick={() => setMenuOpen(false)}
-                    className={cn(
-                      "group flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-all",
-                      isActive
-                        ? "bg-primary text-primary-foreground font-semibold shadow-sm shadow-primary/20"
-                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                    )}
-                  >
-                    <n.icon
-                      className={cn(
-                        "size-4 shrink-0",
-                        isActive ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"
-                      )}
-                    />
-                    <span className="truncate">{n.label}</span>
-                  </Link>
-                );
-              })}
-
-              {app.structure === "equipe" && (
+            <Tooltip>
+              <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="sm"
-                  className="w-full justify-start text-xs text-rose-500 hover:bg-rose-500/10 hover:text-rose-600 rounded-xl mt-1 h-8"
-                  onClick={() => {
-                    beep(440);
-                    toast.warning("SOS enviado: seu gestor foi chamado para ajudar");
-                  }}
+                  size="icon"
+                  onClick={toggleCollapsed}
+                  className="size-8 rounded-xl text-muted-foreground hover:text-foreground hover:bg-sidebar-accent shrink-0"
+                  aria-label={collapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
                 >
-                  <LifeBuoy className="size-3.5 mr-2" /> SOS do vendedor
+                  {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
                 </Button>
-              )}
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {collapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+              </TooltipContent>
+            </Tooltip>
+          </div>
 
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start text-xs text-muted-foreground hover:text-foreground rounded-xl h-8"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setTour(1);
-                }}
-              >
-                <HelpCircle className="size-3.5 mr-2" /> Rever tour guiado
-              </Button>
-            </div>
-          </aside>
-        </div>
-      )}
+          {renderNavContent(collapsed)}
+        </aside>
 
-      {/* ÁREA PRINCIPAL */}
-      <div className="flex min-w-0 flex-1 flex-col w-full">
-        {/* BARRA SUPERIOR (HEADER LIMPO COM BOTÃO ÚNICO DE MENU) */}
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 sm:gap-3 border-b border-border/70 bg-background/90 px-3 sm:px-6 backdrop-blur-md min-w-0 max-w-full">
-          {/* BOTÃO ÚNICO DE ENTRADA DO MENU */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="rounded-xl text-foreground hover:bg-muted shrink-0 size-9"
-            onClick={() => setMenuOpen((o) => !o)}
-            title="Abrir menu de navegação"
-          >
-            <Menu className="size-5" />
-          </Button>
+        {/* MENU LATERAL SLIDE-OVER MOBILE (< lg) */}
+        {menuOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden animate-in fade-in duration-150">
+            <div
+              className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity"
+              onClick={() => setMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar p-4 shadow-2xl animate-in slide-in-from-left duration-200">
+              <div className="mb-3 flex items-center justify-between pb-3 border-b border-sidebar-border/70">
+                <Link
+                  to="/dashboard"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center gap-2.5 group min-w-0"
+                >
+                  <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-tr from-primary to-amber-500 text-sm font-black text-primary-foreground shadow-sm shadow-primary/30 shrink-0">
+                    A
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[15px] font-bold tracking-tight text-sidebar-foreground truncate">Alliar</span>
+                      <span className="rounded-full bg-primary/15 px-1.5 py-0.2 text-[9px] font-extrabold text-primary uppercase tracking-wide shrink-0">
+                        Prime
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground leading-none truncate">CRM Comercial & B2B</p>
+                  </div>
+                </Link>
 
-          {/* LOGO NO CABEÇALHO */}
-          <Link to="/dashboard" className="flex items-center gap-2 group shrink-0" title="Alliar Prime">
-            <div className="grid size-8 place-items-center rounded-xl bg-gradient-to-tr from-primary to-amber-500 text-xs font-black text-primary-foreground shadow-xs shrink-0">
-              A
-            </div>
-            <span className="font-bold text-sm tracking-tight text-foreground hidden sm:inline">Alliar</span>
-          </Link>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 rounded-xl text-muted-foreground hover:text-foreground hover:bg-sidebar-accent"
+                  onClick={() => setMenuOpen(false)}
+                  title="Fechar menu"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+
+              {renderNavContent(false, () => setMenuOpen(false))}
+            </aside>
+          </div>
+        )}
+
+        {/* ÁREA PRINCIPAL */}
+        <div className="flex min-w-0 flex-1 flex-col w-full">
+          {/* BARRA SUPERIOR (HEADER LIMPO) */}
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-2 sm:gap-3 border-b border-border/70 bg-background/90 px-3 sm:px-6 backdrop-blur-md min-w-0 max-w-full">
+            {/* BOTÃO DE MENU MOBILE */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="rounded-xl text-foreground hover:bg-muted shrink-0 size-9 lg:hidden"
+              onClick={() => setMenuOpen((o) => !o)}
+              title="Abrir menu de navegação"
+            >
+              <Menu className="size-5" />
+            </Button>
+
+            {/* LOGO NO CABEÇALHO (VISÍVEL EM MOBILE OU QUANDO SIDEBAR RECOLHIDA) */}
+            <Link
+              to="/dashboard"
+              className={cn("flex items-center gap-2 group shrink-0", !collapsed && "lg:hidden")}
+              title="Alliar Prime"
+            >
+              <div className="grid size-8 place-items-center rounded-xl bg-gradient-to-tr from-primary to-amber-500 text-xs font-black text-primary-foreground shadow-xs shrink-0">
+                A
+              </div>
+              <span className="font-bold text-sm tracking-tight text-foreground hidden sm:inline">Alliar</span>
+            </Link>
 
           {/* SELETOR DE EMPRESA */}
           <div className="flex items-center gap-1.5 min-w-0">
@@ -596,7 +738,8 @@ export function Shell({ children }: { children: ReactNode }) {
           })()}
         </DialogContent>
       </Dialog>
-    </div>
+      </div>
+    </TooltipProvider>
   );
 }
 

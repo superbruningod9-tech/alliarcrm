@@ -2,6 +2,10 @@
 // Hook that uses the native Web Speech API (SpeechRecognition) to provide live captions.
 import { useEffect, useRef, useState } from "react";
 
+// Declarações de tipo para a Web Speech API (não disponível em todos os ambientes TS)
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type SpeechRecognitionInstance = any;
+
 export interface TranscriptionResult {
   transcript: string; // accumulated text
   listening: boolean;
@@ -13,19 +17,19 @@ export interface TranscriptionResult {
 export function useTranscription(): TranscriptionResult {
   const [transcript, setTranscript] = useState("");
   const [listening, setListening] = useState(false);
-  const recognizerRef = useRef<SpeechRecognition | null>(null);
+  const recognizerRef = useRef<SpeechRecognitionInstance | null>(null);
 
   const createRecognizer = () => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
+    const SpeechRecognitionCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) {
       console.warn("Web Speech API not supported in this browser");
       return null;
     }
-    const rec = new SpeechRecognition();
+    const rec: SpeechRecognitionInstance = new SpeechRecognitionCtor();
     rec.lang = "pt-BR";
     rec.interimResults = true;
     rec.continuous = true;
-    rec.onresult = (event: SpeechRecognitionEvent) => {
+    rec.onresult = (event: any) => {
       let interim = "";
       let final = "";
       for (let i = event.resultIndex; i < event.results.length; ++i) {
@@ -35,7 +39,7 @@ export function useTranscription(): TranscriptionResult {
       }
       setTranscript((prev) => prev + final);
     };
-    rec.onerror = (e) => console.error("SpeechRecognition error", e);
+    rec.onerror = (e: any) => console.error("SpeechRecognition error", e);
     return rec;
   };
 

@@ -651,16 +651,52 @@ export type Database = {
           avatar_url: string
           display_name: string
           id: string
+          role?: string | null
+          bio?: string | null
+          phone?: string | null
+          whatsapp?: string | null
+          linkedin?: string | null
+          instagram?: string | null
+          website?: string | null
+          cover_type?: string | null
+          cover_value?: string | null
+          cover_position?: number | null
+          is_verified?: boolean | null
+          updated_at?: string | null
         }
         Insert: {
           avatar_url?: string
           display_name?: string
           id: string
+          role?: string | null
+          bio?: string | null
+          phone?: string | null
+          whatsapp?: string | null
+          linkedin?: string | null
+          instagram?: string | null
+          website?: string | null
+          cover_type?: string | null
+          cover_value?: string | null
+          cover_position?: number | null
+          is_verified?: boolean | null
+          updated_at?: string | null
         }
         Update: {
           avatar_url?: string
           display_name?: string
           id?: string
+          role?: string | null
+          bio?: string | null
+          phone?: string | null
+          whatsapp?: string | null
+          linkedin?: string | null
+          instagram?: string | null
+          website?: string | null
+          cover_type?: string | null
+          cover_value?: string | null
+          cover_position?: number | null
+          is_verified?: boolean | null
+          updated_at?: string | null
         }
         Relationships: []
       }

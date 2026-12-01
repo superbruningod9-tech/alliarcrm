@@ -1,4 +1,5 @@
 const strip = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+import { boostNicheProfile } from "./synonym-boost";
 
 export interface NicheProfile {
   label: string;
@@ -253,8 +254,200 @@ const NICHES: { match: string[]; profile: NicheProfile }[] = [
     match: ["logistica", "transportadora", "frete"],
     profile: {
       label: "Transporte e Logística",
-      synonyms: ["transportadora", "logística", "fretes e encomendas", "armazém logístico"],
-      osm: ["office=logistics", "office=company"],
+      synonyms: ["transportadora", "logística", "fretes e encomendas", "armazém logístico", "transportes rodoviários", "courier", "mototaxi", "motoboy"],
+      relatedCategories: ["agência de viagens", "locadora de veículos", "armazém e galpão"],
+      cnaes: ["4930-2/01", "4930-2/02", "5250-8/05"],
+      osm: ["office=logistics", "office=company", "amenity=courier"],
+    },
+  },
+  {
+    match: ["clinica estetica", "estetica corporal", "harmonizacao", "botox", "preenchimento", "laser"],
+    profile: {
+      label: "Clínica Estética",
+      synonyms: ["clínica estética", "clínica de harmonização facial", "botox e preenchimento", "laser estético", "emagrecimento", "lipo sem cirurgia", "lipocavitação", "peeling", "drenagem linfática"],
+      relatedCategories: ["distribuidora de cosméticos profissionais", "equipamentos estéticos"],
+      cnaes: ["9602-5/01", "8630-5/09"],
+      osm: ["shop=beauty", "amenity=clinic"],
+    },
+  },
+  {
+    match: ["loja de moveis", "moveis", "colchao", "decoracao", "home decor"],
+    profile: {
+      label: "Móveis e Decoração",
+      synonyms: ["loja de móveis", "móveis planejados", "marcenaria", "decoração de interiores", "colchões e camas", "estofados", "home center", "utilidades domésticas"],
+      relatedCategories: ["distribuidora de colchões", "atacado de decoração", "tapetes e cortinas"],
+      cnaes: ["4754-7/01", "4754-7/02", "3101-2/00"],
+      osm: ["shop=furniture", "shop=houseware", "shop=interior_decoration"],
+    },
+  },
+  {
+    match: ["eletrodomestico", "eletronica", "informatica", "celular", "assistencia tecnica"],
+    profile: {
+      label: "Eletrônicos e Assistência Técnica",
+      synonyms: ["eletrodomésticos", "eletrônicos", "celular e smartphone", "assistência técnica", "conserto de celular", "informática", "computadores e notebooks", "acessórios de celular"],
+      relatedCategories: ["distribuidora de peças eletrônicas", "atacado de smartphones", "importadora de eletrônicos"],
+      cnaes: ["4753-9/00", "9521-5/00", "9512-6/00"],
+      osm: ["shop=electronics", "shop=mobile_phone", "shop=computer"],
+    },
+  },
+  {
+    match: ["agencia de publicidade", "marketing digital", "marketing", "agencia de comunicacao", "social media", "gestao de redes sociais", "trafego pago"],
+    profile: {
+      label: "Agência de Marketing",
+      synonyms: ["agência de publicidade", "marketing digital", "gestão de redes sociais", "agência de comunicação", "produção de conteúdo", "inbound marketing", "tráfego pago", "SEO", "branding", "identidade visual"],
+      relatedCategories: ["produtora de vídeo", "estúdio de fotografia comercial", "gráfica e impressão"],
+      cnaes: ["7311-4/00", "7319-0/01", "7319-0/02"],
+      osm: ["office=advertising_agency", "office=company"],
+    },
+  },
+  {
+    match: ["academia de ingles", "escola de idiomas", "curso de ingles", "intercambio"],
+    profile: {
+      label: "Escola de Idiomas",
+      synonyms: ["escola de idiomas", "curso de inglês", "curso de espanhol", "intercâmbio", "aulas particulares de idiomas", "inglês online"],
+      relatedCategories: ["escola de música", "cursos de idiomas online"],
+      cnaes: ["8599-6/04"],
+      osm: ["amenity=language_school"],
+    },
+  },
+  {
+    match: ["clinica de fisioterapia", "fisioterapia", "reabilitacao", "ortopedia"],
+    profile: {
+      label: "Fisioterapia",
+      synonyms: ["clínica de fisioterapia", "fisioterapia", "reabilitação física", "ortopedia e traumatologia", "fisioterapia esportiva", "pilates clínico", "acupuntura"],
+      relatedCategories: ["equipamentos de fisioterapia", "distribuidora de produtos ortopédicos"],
+      cnaes: ["8650-0/01"],
+      osm: ["healthcare=physiotherapist", "amenity=clinic"],
+    },
+  },
+  {
+    match: ["joalheria", "relojoaria", "bijouteria", "ouro e prata"],
+    profile: {
+      label: "Joalheria",
+      synonyms: ["joalheria", "relojoaria", "bijuteria", "ouro e prata", "semijoias", "ourivesaria", "relógios de luxo"],
+      relatedCategories: ["distribuidora de semijoias", "atacado de bijuterias"],
+      cnaes: ["4783-1/01", "3211-6/00"],
+      osm: ["shop=jewelry", "shop=watches"],
+    },
+  },
+  {
+    match: ["lava rapido", "lavagem de carros", "detailing", "higienizacao automotiva"],
+    profile: {
+      label: "Lava Rápido",
+      synonyms: ["lava rápido", "lavagem de carros", "car wash", "higienização automotiva", "detailing", "polimento e cristalização", "martelinho de ouro"],
+      relatedCategories: ["distribuidora de produtos automotivos", "acessórios para automóveis"],
+      cnaes: ["4529-1/01", "4520-0/08"],
+      osm: ["amenity=car_wash"],
+    },
+  },
+  {
+    match: ["cartorio", "despachante", "registro de imoveis", "servicos notariais"],
+    profile: {
+      label: "Cartório e Despachante",
+      synonyms: ["cartório", "despachante", "tabelionato", "registro de imóveis", "serviços notariais", "reconhecimento de firma", "autenticação de documentos"],
+      relatedCategories: ["escritório de advocacia", "contabilidade"],
+      cnaes: ["6912-5/00", "6911-7/01"],
+      osm: ["office=notary", "office=government"],
+    },
+  },
+  {
+    match: ["clinica psicologica", "psicologo", "terapia", "psiquiatra", "saude mental"],
+    profile: {
+      label: "Psicologia e Saúde Mental",
+      synonyms: ["psicólogo", "terapeuta", "clínica psicológica", "psiquiatria", "terapia cognitivo-comportamental", "saúde mental", "atendimento online", "coaching"],
+      relatedCategories: ["clínica médica", "centro de reabilitação"],
+      cnaes: ["8630-5/06"],
+      osm: ["healthcare=psychotherapist", "amenity=clinic"],
+    },
+  },
+  {
+    match: ["panificadora", "industria alimenticia", "confeitaria industrial", "fabrica de alimentos"],
+    profile: {
+      label: "Indústria Alimentícia",
+      synonyms: ["panificadora", "fábrica de alimentos", "indústria alimentícia", "confeitaria industrial", "processamento de alimentos", "laticínio", "frigorífico", "embutidos e frios"],
+      relatedCategories: ["distribuidora alimentícia", "atacadista de alimentos", "fornecedor para restaurantes"],
+      cnaes: ["1091-1/01", "1092-9/00", "1013-9/01"],
+      osm: ["industrial=food", "shop=deli"],
+    },
+  },
+  {
+    match: ["agropecuaria", "fazenda", "pecuaria", "agricultura", "produtor rural"],
+    profile: {
+      label: "Agropecuária",
+      synonyms: ["agropecuária", "produtor rural", "fazenda", "agricultura", "pecuária", "insumos agrícolas", "defensivos agrícolas", "irrigação", "sementes"],
+      relatedCategories: ["cooperativa agrícola", "armazém de grãos", "assistência técnica rural"],
+      cnaes: ["0111-3/01", "0151-2/01", "4612-1/00"],
+      osm: ["landuse=farmyard", "shop=agrarian"],
+    },
+  },
+  {
+    match: ["clinica veterinaria", "petshop veterinario", "hospital animal"],
+    profile: {
+      label: "Clínica Veterinária",
+      synonyms: ["clínica veterinária", "hospital veterinário", "médico veterinário", "medicina veterinária", "cirurgia animal", "dermatologia veterinária"],
+      relatedCategories: ["pet shop", "distribuidora de produtos veterinários", "creche canina"],
+      cnaes: ["7500-1/00"],
+      osm: ["amenity=veterinary", "healthcare=veterinary"],
+    },
+  },
+  {
+    match: ["grafica", "impressao", "banner", "plotagem", "personalizados"],
+    profile: {
+      label: "Gráfica e Impressão",
+      synonyms: ["gráfica", "impressão digital", "banner e plotagem", "personalização", "brindes corporativos", "cartão de visita", "impressão offset", "sinalização"],
+      relatedCategories: ["agência de publicidade", "distribuidora de materiais gráficos"],
+      cnaes: ["1813-0/01", "1821-1/00"],
+      osm: ["shop=copyshop", "craft=print_shop"],
+    },
+  },
+  {
+    match: ["condominio", "administradora de condominio", "sindico profissional"],
+    profile: {
+      label: "Administração de Condomínios",
+      synonyms: ["administradora de condomínios", "síndico profissional", "gestão condominial", "portaria e segurança condominial"],
+      relatedCategories: ["empresa de limpeza", "manutenção predial", "segurança patrimonial"],
+      cnaes: ["6822-6/00"],
+      osm: ["office=company"],
+    },
+  },
+  {
+    match: ["limpeza", "servicos de limpeza", "terceirizacao", "dedetizacao", "desinsetizacao"],
+    profile: {
+      label: "Limpeza e Conservação",
+      synonyms: ["empresa de limpeza", "serviços de limpeza", "terceirização de limpeza", "dedetização", "desinsetização", "limpeza de fachada", "higienização"],
+      relatedCategories: ["distribuidora de produtos de limpeza", "equipamentos de higiene"],
+      cnaes: ["8121-4/00", "8122-2/00"],
+      osm: ["office=company"],
+    },
+  },
+  {
+    match: ["seguranca", "vigilancia", "monitoramento", "alarme", "cctv"],
+    profile: {
+      label: "Segurança e Vigilância",
+      synonyms: ["empresa de segurança", "vigilância patrimonial", "monitoramento de alarme", "câmeras de segurança", "CCTV", "portaria virtual", "segurança eletrônica", "controle de acesso"],
+      relatedCategories: ["instalação de câmeras", "automação residencial", "cercas elétricas"],
+      cnaes: ["8011-1/01", "8012-9/00"],
+      osm: ["office=company"],
+    },
+  },
+  {
+    match: ["clinica renal", "hemodialise", "clinica de infusao", "home care"],
+    profile: {
+      label: "Home Care e Clínicas Especializadas",
+      synonyms: ["home care", "hemodiálise", "clínica de infusão", "cuidados domiciliares", "enfermagem domiciliar", "clínica especializada"],
+      relatedCategories: ["distribuidora de materiais hospitalares", "equipamentos médicos"],
+      cnaes: ["8650-0/06", "8630-5/02"],
+      osm: ["healthcare=clinic", "healthcare=home_care"],
+    },
+  },
+  {
+    match: ["incorporadora", "construtora", "obra", "empreendimento imobiliario"],
+    profile: {
+      label: "Incorporadora e Construtora",
+      synonyms: ["construtora", "incorporadora", "empreendimento imobiliário", "obras civis", "reforma e construção", "engenharia civil", "terraplanagem"],
+      relatedCategories: ["material de construção", "topografia", "arquitetura"],
+      cnaes: ["4110-7/00", "4120-4/00"],
+      osm: ["office=construction_company", "office=company"],
     },
   },
 ];
@@ -335,7 +528,7 @@ export function expandNiche(term: string): NicheProfile {
 export function expandNiches(terms: string[]): NicheProfile {
   const syn = new Set<string>(), osm = new Set<string>(), rel = new Set<string>(), cnaes = new Set<string>(), labels: string[] = [];
   for (const t of terms.filter((x) => x.trim())) {
-    const p = expandNiche(t);
+    const p = boostNicheProfile(expandNiche(t), [t]);
     labels.push(p.label);
     p.synonyms.forEach((s) => syn.add(s));
     p.osm.forEach((s) => osm.add(s));

@@ -92,6 +92,14 @@ export function extractFromHtml(html: string): PageExtract {
   }
   const hasWhatsappLink = wa.size > 0 || /chat\.whatsapp\.com\/|wa\.me\/|api\.whatsapp\.com/i.test(html);
 
+  // 3b. Telefones (texto + links tel:)
+  const telPhones = new Set<string>(extractPhonesFromText(text.replace(/<[^>]+>/g, " ")));
+  for (const m of html.matchAll(/href=["']tel:([^"']+)["']/gi)) {
+    for (const p of extractPhonesFromText(decodeURIComponent(m[1]!))) {
+      telPhones.add(p);
+    }
+  }
+
   // 4. Redes Sociais
   const socials: PageExtract["socials"] = {};
   const sp: [keyof PageExtract["socials"], RegExp][] = [
@@ -138,7 +146,7 @@ export function extractFromHtml(html: string): PageExtract {
     commercialEmails,
     supportEmails,
     whatsapp: [...wa],
-    phones: extractPhonesFromText(text.replace(/<[^>]+>/g, " ")),
+    phones: [...telPhones],
     socials,
     cnpjs: [...cnpjs],
     hasAnalytics,
@@ -257,7 +265,27 @@ export async function crawlSite(
 
   merge(extractFromHtml(first.html));
 
-  for (const path of KEY_PATHS.slice(1, maxPages + 2)) {
+  // Descobre links internos prioritários (contato, sobre, institucional, rodapé) na home
+  const discoveredPaths: string[] = [];
+  for (const m of first.html.matchAll(/href=["']([^"'#]+)["']/gi)) {
+    const href = m[1]!.trim();
+    if (/^(mailto:|tel:|javascript:|whatsapp:)/i.test(href)) continue;
+    try {
+      const resolved = new URL(href, finalUrl.origin);
+      if (resolved.origin !== finalUrl.origin) continue;
+      const p = resolved.pathname;
+      if (
+        p &&
+        p !== "/" &&
+        /contato|fale-conosco|sobre|quem-somos|empresa|institucional|atendimento|localizacao|unidades/i.test(p)
+      ) {
+        if (!discoveredPaths.includes(p)) discoveredPaths.push(p);
+      }
+    } catch {}
+  }
+
+  const pathsToCrawl = Array.from(new Set([...discoveredPaths, ...KEY_PATHS.slice(1)])).slice(0, maxPages + 2);
+  for (const path of pathsToCrawl) {
     const pg = await fetchText(finalUrl.origin + path, 5000);
     if (pg && pg.status < 400) merge(extractFromHtml(pg.html));
   }

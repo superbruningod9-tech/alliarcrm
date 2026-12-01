@@ -35,3 +35,8 @@ dist-ssr
 .netlify
 
 .env
+
+# Artefatos locais de diagnostico (nao versionar)
+env_usage.txt
+replace.txt
+supabase/.temp/

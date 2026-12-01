@@ -12,10 +12,12 @@ import type {
 } from "./types";
 import { crawlSiteDeep } from "./crawler";
 import { discoverAndVerifyCnpj } from "./cnpj-discovery";
-import { lookupCnpj } from "./receita";
+import { lookupCnpjUnified } from "./open-cnpj";
+import { lookupCep } from "./cep";
 import { normalizeBrPhone } from "./phone";
 import { onlyDigits } from "./merge";
 import { calculateLeadScores } from "./scoring";
+import { dedupeLeads } from "./deduplication";
 
 export interface EnrichmentProgress {
   current: number;
@@ -274,14 +276,41 @@ export function buildFieldProvenance(lead: MasterLead): Record<string, FieldMeta
     };
   };
 
+  const whatsappSources = Array.from(
+    new Set([
+      ...(lead.fieldSources?.whatsapp || []),
+      ...lead.phones.filter((p) => p.whatsappLikely).flatMap((p) => p.sources),
+    ])
+  );
+  const emailSources = Array.from(
+    new Set([
+      ...(lead.fieldSources?.email || []),
+      ...(lead.emails[0]?.sources || []),
+      ...(lead.fiscal?.email ? (["receita"] as SourceName[]) : []),
+    ])
+  );
+  const websiteSources = Array.from(
+    new Set([
+      ...(lead.fieldSources?.website || []),
+      ...(lead.website ? (["site"] as SourceName[]) : []),
+    ])
+  );
+
   add("cnpj", lead.cnpj || lead.fiscal?.cnpj || null, lead.fieldSources?.cnpj || (lead.fiscal ? ["receita"] : []), !lead.cnpj && !lead.fiscal?.cnpj);
   add("razaoSocial", lead.fiscal?.razaoSocial || null, ["receita"], !lead.fiscal?.razaoSocial);
   add("situacaoCadastral", lead.fiscal?.situacao || null, ["receita"], !lead.fiscal?.situacao);
   add("cnaePrincipal", lead.fiscal?.cnaePrincipal?.description || null, ["receita"], !lead.fiscal?.cnaePrincipal);
-  add("telefone", lead.phones[0]?.e164 || null, lead.fieldSources?.phone || [], !lead.phones.length);
-  add("whatsapp", lead.phones.find((p) => p.whatsappLikely)?.e164 || null, ["site"], !lead.phones.some((p) => p.whatsappLikely));
-  add("email", lead.emails[0]?.value || lead.fiscal?.email || null, ["site"], !lead.emails.length && !lead.fiscal?.email);
-  add("website", lead.website || null, ["site"], !lead.website);
+  add("telefone", lead.phones[0]?.e164 || null, lead.fieldSources?.phone || lead.phones[0]?.sources || [], !lead.phones.length);
+  add("whatsapp", lead.phones.find((p) => p.whatsappLikely)?.e164 || null, whatsappSources, !lead.phones.some((p) => p.whatsappLikely));
+  add("email", lead.emails[0]?.value || lead.fiscal?.email || null, emailSources, !lead.emails.length && !lead.fiscal?.email);
+  add("website", lead.website || null, websiteSources, !lead.website);
+
+  // Redes sociais
+  for (const net of ["instagram", "facebook", "linkedin", "youtube", "tiktok"] as const) {
+    const val = lead.socials?.[net] || null;
+    const netSources = lead.fieldSources?.[net]?.length ? lead.fieldSources[net] : (val ? (["site"] as SourceName[]) : []);
+    add(net, val, netSources, !val);
+  }
 
   return prov;
 }
@@ -329,9 +358,24 @@ export async function enrichSingleLead(
       if (crawlRes.record.whatsapp?.[0]) newWhatsapp = crawlRes.record.whatsapp[0];
       if (crawlRes.record.socials) {
         enriched.socials = { ...enriched.socials, ...crawlRes.record.socials };
+        for (const [net, url] of Object.entries(crawlRes.record.socials)) {
+          if (url) {
+            (enriched.fieldSources ??= {})[net] = Array.from(
+              new Set([...(enriched.fieldSources?.[net] || []), "site"] as SourceName[])
+            );
+          }
+        }
+      }
+      if (newWhatsapp) {
+        (enriched.fieldSources ??= {})["whatsapp"] = Array.from(
+          new Set([...(enriched.fieldSources?.["whatsapp"] || []), "site"] as SourceName[])
+        );
       }
       if (!identifiedCnpj && crawlRes.record.cnpj) {
         identifiedCnpj = crawlRes.record.cnpj;
+        (enriched.fieldSources ??= {})["cnpj"] = Array.from(
+          new Set([...(enriched.fieldSources?.["cnpj"] || []), "site"] as SourceName[])
+        );
       }
     } catch (err) {
       console.warn(`[enrichSingleLead] Erro ao rastrear site ${lead.website}:`, err);
@@ -364,20 +408,65 @@ export async function enrichSingleLead(
     }
   }
 
-  // 3. Consulta BrasilAPI se tivermos CNPJ mas ainda faltar perfil fiscal completo
+  // 3. Consulta cascata unificada (BrasilAPI -> OpenCNPJ -> ReceitaWS) se tivermos CNPJ mas ainda faltar perfil fiscal completo
   if (identifiedCnpj && !fiscalData) {
     try {
-      const fis = await lookupCnpj(identifiedCnpj, fetchImpl);
-      if (fis) fiscalData = fis;
+      const cnpjRes = await lookupCnpjUnified(identifiedCnpj, fetchImpl);
+      if (cnpjRes.profile) fiscalData = cnpjRes.profile;
     } catch {}
   }
 
-  // 4. Integração dos dados fiscais
+  // 3b. Enriquecimento complementar via CEP (endereço, sem inventar coordenadas)
+  const cepCandidate = enriched.cep || fiscalData?.enderecoCadastral?.cep;
+  if (cepCandidate) {
+    try {
+      const cepInfo = await lookupCep(cepCandidate, fetchImpl);
+      if (cepInfo) {
+        if (!enriched.street && cepInfo.street) enriched.street = cepInfo.street;
+        if (!enriched.neighborhood && cepInfo.neighborhood) enriched.neighborhood = cepInfo.neighborhood;
+        if (!enriched.city && cepInfo.city) enriched.city = cepInfo.city;
+        if (!enriched.state && cepInfo.state) enriched.state = cepInfo.state;
+        if (fiscalData?.enderecoCadastral) {
+          fiscalData = {
+            ...fiscalData,
+            enderecoCadastral: {
+              ...fiscalData.enderecoCadastral,
+              logradouro: fiscalData.enderecoCadastral.logradouro || cepInfo.street,
+              bairro: fiscalData.enderecoCadastral.bairro || cepInfo.neighborhood,
+              municipio: fiscalData.enderecoCadastral.municipio || cepInfo.city,
+              uf: fiscalData.enderecoCadastral.uf || cepInfo.state,
+            },
+          };
+        }
+      }
+    } catch {}
+  }
+
+  // 4. Integração dos dados fiscais (preservando overrides manuais)
   if (fiscalData) {
-    enriched.cnpj = fiscalData.cnpj;
+    const manual = enriched.manualOverrides || {};
+    if (!manual["cnpj"]) enriched.cnpj = fiscalData.cnpj;
     enriched.fiscal = fiscalData;
     if (fiscalData.telefones?.length) newPhones.push(...fiscalData.telefones);
     if (fiscalData.email) newEmails.push(fiscalData.email);
+
+    const end = fiscalData.enderecoCadastral;
+    if (end) {
+      if (!manual["city"] && !enriched.city && end.municipio) enriched.city = end.municipio;
+      if (!manual["state"] && !enriched.state && end.uf) enriched.state = end.uf;
+      if (!manual["cep"] && !enriched.cep && end.cep) enriched.cep = end.cep;
+      if (!manual["neighborhood"] && !enriched.neighborhood && end.bairro) enriched.neighborhood = end.bairro;
+      if (!manual["address"] && !enriched.address && end.logradouro) {
+        const parts = [end.logradouro, end.numero, end.bairro, end.municipio && end.uf ? `${end.municipio} - ${end.uf}` : end.municipio].filter(Boolean);
+        if (parts.length) enriched.address = parts.join(", ");
+      }
+    }
+    if (!manual["category"] && !enriched.category && fiscalData.cnaePrincipal?.description) {
+      enriched.category = fiscalData.cnaePrincipal.description;
+    }
+    if (!manual["brandName"] && !enriched.brandName && fiscalData.nomeFantasia) {
+      enriched.brandName = fiscalData.nomeFantasia;
+    }
 
     // Ajuste de identidade matriz/filial pelo CNPJ
     const cnpjDigits = onlyDigits(fiscalData.cnpj);
@@ -445,8 +534,10 @@ export async function enrichSingleLead(
   // 7. Diagnóstico do site
   enriched.siteDiagnosis = crawledDiagnosis;
 
-  // 8. Canais detalhados de contato
+  // 8. Canais detalhados de contato (incluindo socials consolidados do crawling + existentes)
   const channels = buildContactChannels(enriched, newPhones, newEmails, newWhatsapp);
+  // Garantir que socials do crawling (já em enriched.socials) chegam ao contactsDetailed
+  channels.socials = { ...lead.socials, ...enriched.socials, ...channels.socials };
   enriched.contactChannels = channels;
   enriched.contactsDetailed = channels;
 
@@ -542,5 +633,8 @@ export async function enrichLeadsBatch(
     }
   }
 
-  return results;
+  // Consolidação inteligente: funde leads duplicados preservando dados complementares
+  const finalResults = dedupeLeads(results);
+
+  return finalResults;
 }

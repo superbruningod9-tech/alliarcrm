@@ -1,37 +1,41 @@
-import { createOpenAI } from "@ai-sdk/openai";
-import { streamText, type ModelMessage } from "ai";
+import type { ModelMessage } from "ai";
+import { runAiCore } from "./ai/providers";
+import type { AIProviderId, AIMessage, AIResult } from "./ai/types";
 
-const RUN = "X-Lovable-AIG-Run-ID";
+export interface AiRunOptions {
+  provider?: AIProviderId | undefined;
+  model?: string | undefined;
+  apiKey?: string | undefined;
+  task?: string | undefined;
+  /** Fallback permitido apenas quando explicitamente autorizado pelo usuário. */
+  fallbackProviderIds?: AIProviderId[] | undefined;
+}
 
-/** Runs one Lovable AI Gateway call (streamed server-side) and returns the final text. */
-export async function runAi(system: string, messages: ModelMessage[]): Promise<string> {
-  const apiKey = process.env['LOVABLE_API_KEY'];
-  if (!apiKey) throw new Error("IA não configurada");
-  let runId: string | undefined;
-  const provider = createOpenAI({
-    baseURL: "https://ai.gateway.lovable.dev/v1",
-    apiKey,
-    headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
-    fetch: async (input, init) => {
-      const h = new Headers(init?.headers);
-      if (runId) h.set(RUN, runId);
-      const r = await fetch(input, { ...init, headers: h });
-      runId ??= r.headers.get(RUN) ?? undefined;
-      if (r.status === 402) throw new Error("Créditos de IA esgotados. Adicione créditos no seu workspace.");
-      if (r.status === 429) throw new Error("Muitas solicitações à IA. Aguarde alguns segundos.");
-      if (r.status === 403) throw new Error("O uso de IA está bloqueado para este workspace.");
-      return r;
-    },
+/** Chamada completa: devolve texto, provedor, modelo e uso (quando o provedor informa). */
+export async function runAiDetailed(system: string, messages: ModelMessage[], opts: AiRunOptions = {}): Promise<AIResult> {
+  const msgs: AIMessage[] = messages.map((m) => ({
+    role: m.role === "assistant" ? ("assistant" as AIMessage["role"]) : m.role === "system" ? ("system" as AIMessage["role"]) : ("user" as AIMessage["role"]),
+    content: typeof m.content === "string" ? m.content : "",
+  }));
+
+  const result = await runAiCore({
+    task: opts.task ?? "copilot",
+    system,
+    messages: msgs,
+    provider: opts.provider,
+    model: opts.model,
+    apiKey: opts.apiKey,
+    temperature: 0.6,
+    maxTokens: 1024,
+    fallbackProviderIds: opts.fallbackProviderIds ?? [],
   });
-  const result = streamText({
-    model: provider.responses("openai/gpt-6-astra"),
-    instructions: system,
-    messages,
-    maxRetries: 0,
-    onError: ({ error }) => console.error("ai stream", error),
-    providerOptions: { openai: { forceReasoning: true, reasoningEffort: "low", store: false, include: ["reasoning.encrypted_content"] } },
-  });
-  const text = (await result.text).trim();
-  if (!text) throw new Error("A IA não retornou resposta");
-  return text;
+
+  if (result.error) throw new Error(result.error);
+  return result;
+}
+
+/** Compatibilidade: retorna somente o texto final. */
+export async function runAi(system: string, messages: ModelMessage[], opts: AiRunOptions = {}): Promise<string> {
+  const result = await runAiDetailed(system, messages, opts);
+  return result.text;
 }

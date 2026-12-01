@@ -63,9 +63,10 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
     for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + size.h) / TILE); ty++) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
+      const sub = ["a", "b", "c", "d"][Math.abs(tx + ty) % 4];
       const tileUrl = tileProvider === "carto"
-        ? `https://a.basemaps.cartocdn.com/light_all/${view.z}/${wx}/${ty}.png`
-        : `https://tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
+        ? `https://${sub}.basemaps.cartocdn.com/light_all/${view.z}/${wx}/${ty}.png`
+        : `https://${sub}.tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
       tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: tileUrl });
     }
 
@@ -100,7 +101,7 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
 
   return (
     <div className="space-y-2">
-      <div ref={ref} className="relative overflow-hidden rounded-xl border border-border bg-muted select-none touch-none"
+      <div ref={ref} className="relative overflow-hidden rounded-2xl border border-border bg-muted select-none touch-none shadow-md"
         style={{ height, cursor: mode === "pan" ? "grab" : "crosshair" }}
         onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp}
         onWheel={(e) => setView((v) => ({ ...v, z: Math.min(18, Math.max(4, v.z + (e.deltaY < 0 ? 1 : -1))) }))}>

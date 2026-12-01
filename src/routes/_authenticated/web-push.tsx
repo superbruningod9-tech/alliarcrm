@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { PageHeader } from "@/components/alliar/Shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Zap, Wifi, Trash2, Save, AlertCircle, Clock, BellPlus } from "lucide-react";
+import { Plus, Zap, Wifi, Send, Trash2, Save, AlertCircle, Clock, BellPlus } from "lucide-react";
 import { toast } from "sonner";
 import { seo } from "@/lib/seo";
 
@@ -195,7 +195,7 @@ function WebPushPage() {
                 variant="default"
                 disabled={credits < subscriptions.length || subscriptions.length === 0}
               >
-                <SendIcon className="mr-1" /> Enviar Push
+                <Send className="mr-1" /> Enviar Push
               </Button>
             </div>
 
@@ -277,7 +277,3 @@ function WebPushPage() {
 }
 
 export default WebPushPage;
-
-function SendIcon() {
-  return null;
-}

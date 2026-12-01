@@ -12,7 +12,6 @@ import {
   FileText,
   Headset,
   Compass,
-  GitBranch,
   GraduationCap,
   Gift,
   Plug,
@@ -195,20 +194,6 @@ export const TAB_GUIDES: Record<string, TabGuide> = {
       { title: "3. Importar com 1 Clique", text: "O contato entra no funil pronto para sua equipe iniciar a abordagem comercial." },
     ],
     proTip: "Todos os dados são 100% reais. Se um estabelecimento não informou telefone público, o sistema indica claramente 'Telefone não disponível' para você nunca passar dados falsos ao vendedor.",
-  },
-  "/workflows": {
-    path: "/workflows",
-    name: "Automações & Nós de Processo",
-    badge: "Automações",
-    icon: GitBranch,
-    shortDesc: "Gatilhos automáticos para acelerar o fluxo comercial da sua empresa.",
-    purpose: "Criar regras inteligentes: mensagens automáticas de boas-vindas, lembretes de retorno e transferências anti-vácuo entre vendedores.",
-    steps: [
-      { title: "1. Escolha o Gatilho", text: "Quando um novo lead entrar ou quando um negócio mudar de fase." },
-      { title: "2. Defina a Ação", text: "Enviar mensagem pelo WhatsApp, criar tarefa ou transferir responsável." },
-      { title: "3. Monitore os Disparos", text: "Veja quantas automações rodaram com sucesso no log de eventos." },
-    ],
-    proTip: "Ative a regra anti-vácuo de 5 minutos no Modo Equipe para garantir que nenhum lead fique sem resposta.",
   },
   "/treino": {
     path: "/treino",

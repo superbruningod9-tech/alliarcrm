@@ -37,7 +37,6 @@ import { Route as AuthenticatedProspeccaoRouteImport } from './routes/_authentic
 import { Route as AuthenticatedSaudeRouteImport } from './routes/_authenticated/saude'
 import { Route as AuthenticatedTreinoRouteImport } from './routes/_authenticated/treino'
 import { Route as AuthenticatedWhatsappRouteImport } from './routes/_authenticated/whatsapp'
-import { Route as AuthenticatedWorkflowsRouteImport } from './routes/_authenticated/workflows'
 import { Route as VendedorIdRouteImport } from './routes/vendedor.$id'
 import { Route as AuthenticatedAdminDashboardRouteImport } from './routes/_authenticated/admin/dashboard'
 import { Route as ApiB2bEnrichRouteImport } from './routes/api/b2b/enrich'
@@ -197,11 +196,6 @@ const AuthenticatedWhatsappRoute = AuthenticatedWhatsappRouteImport.update({
   path: '/whatsapp',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedWorkflowsRoute = AuthenticatedWorkflowsRouteImport.update({
-  id: '/workflows',
-  path: '/workflows',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 const VendedorIdRoute = VendedorIdRouteImport.update({
   id: '/vendedor/$id',
   path: '/vendedor/$id',
@@ -321,7 +315,6 @@ export interface FileRoutesByFullPath {
   '/saude': typeof AuthenticatedSaudeRoute
   '/treino': typeof AuthenticatedTreinoRoute
   '/whatsapp': typeof AuthenticatedWhatsappRoute
-  '/workflows': typeof AuthenticatedWorkflowsRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -368,7 +361,6 @@ export interface FileRoutesByTo {
   '/saude': typeof AuthenticatedSaudeRoute
   '/treino': typeof AuthenticatedTreinoRoute
   '/whatsapp': typeof AuthenticatedWhatsappRoute
-  '/workflows': typeof AuthenticatedWorkflowsRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -417,7 +409,6 @@ export interface FileRoutesById {
   '/_authenticated/saude': typeof AuthenticatedSaudeRoute
   '/_authenticated/treino': typeof AuthenticatedTreinoRoute
   '/_authenticated/whatsapp': typeof AuthenticatedWhatsappRoute
-  '/_authenticated/workflows': typeof AuthenticatedWorkflowsRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/_authenticated/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -466,7 +457,6 @@ export interface FileRouteTypes {
     | '/saude'
     | '/treino'
     | '/whatsapp'
-    | '/workflows'
     | '/vendedor/$id'
     | '/admin/dashboard'
     | '/api/b2b/enrich'
@@ -513,7 +503,6 @@ export interface FileRouteTypes {
     | '/saude'
     | '/treino'
     | '/whatsapp'
-    | '/workflows'
     | '/vendedor/$id'
     | '/admin/dashboard'
     | '/api/b2b/enrich'
@@ -561,7 +550,6 @@ export interface FileRouteTypes {
     | '/_authenticated/saude'
     | '/_authenticated/treino'
     | '/_authenticated/whatsapp'
-    | '/_authenticated/workflows'
     | '/vendedor/$id'
     | '/_authenticated/admin/dashboard'
     | '/api/b2b/enrich'
@@ -805,13 +793,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWhatsappRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/workflows': {
-      id: '/_authenticated/workflows'
-      path: '/workflows'
-      fullPath: '/workflows'
-      preLoaderRoute: typeof AuthenticatedWorkflowsRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/vendedor/$id': {
       id: '/vendedor/$id'
       path: '/vendedor/$id'
@@ -956,7 +937,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSaudeRoute: typeof AuthenticatedSaudeRoute
   AuthenticatedTreinoRoute: typeof AuthenticatedTreinoRoute
   AuthenticatedWhatsappRoute: typeof AuthenticatedWhatsappRoute
-  AuthenticatedWorkflowsRoute: typeof AuthenticatedWorkflowsRoute
   AuthenticatedAdminDashboardRoute: typeof AuthenticatedAdminDashboardRoute
 }
 
@@ -982,7 +962,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSaudeRoute: AuthenticatedSaudeRoute,
   AuthenticatedTreinoRoute: AuthenticatedTreinoRoute,
   AuthenticatedWhatsappRoute: AuthenticatedWhatsappRoute,
-  AuthenticatedWorkflowsRoute: AuthenticatedWorkflowsRoute,
   AuthenticatedAdminDashboardRoute: AuthenticatedAdminDashboardRoute,
 }
 

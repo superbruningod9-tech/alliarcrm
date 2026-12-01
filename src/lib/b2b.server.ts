@@ -128,7 +128,7 @@ export async function getCompanyData(cnpj?: string, domain?: string, name?: stri
   if (!targetUrl && name && city) {
     try {
       const { searchNominatim } = await import("./discovery/osm");
-      const nom = await searchNominatim(name, city, 2);
+      const nom = await searchNominatim(name, city, undefined, 2);
       if (nom[0]?.website) targetUrl = nom[0].website;
       if (nom[0]?.phones?.length) phones.push(...nom[0].phones);
     } catch {}
@@ -155,7 +155,7 @@ export async function getCompanyData(cnpj?: string, domain?: string, name?: stri
 
   // 3. Google Places API (New) ou Presença Web Gratuita se faltar telefone
   if (phones.length === 0 && name) {
-    const googleKey = process.env.GOOGLE_PLACES_API_KEY || process.env.VITE_GOOGLE_PLACES_API_KEY;
+    const googleKey = process.env["GOOGLE_PLACES_API_KEY"] || process.env["VITE_GOOGLE_PLACES_API_KEY"];
     if (googleKey) {
       try {
         const { searchGooglePlacesNew } = await import("./discovery/lookup");

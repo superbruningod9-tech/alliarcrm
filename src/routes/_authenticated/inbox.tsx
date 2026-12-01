@@ -28,6 +28,10 @@ import { aiAssist } from "@/lib/ai.functions";
 import { waSend, waReceive } from "@/lib/whatsapp.functions";
 import { toE164 } from "@/lib/whatsapp";
 import { PageHeader } from "@/components/alliar/Shell";
+import { TeamChat } from "@/components/alliar/TeamChat";
+import { NotificationsMenu } from "@/components/alliar/NotificationsMenu";
+import { useAuth } from "@/lib/auth";
+import { getMyTeams } from "@/lib/teams";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,7 +48,7 @@ export const Route = createFileRoute("/_authenticated/inbox")({
   head: () =>
     seo(
       "Conversas WhatsApp",
-      "Caixa de entrada integrada ao WhatsApp com histórico persistente no CRM e Copiloto de IA."
+      "Caixa de entrada integrada ao WhatsApp com histórico persistente no CRM e Copiloto de IA.",
     ),
   component: InboxPage,
 });
@@ -59,13 +63,26 @@ const SNIPPETS = [
 
 function InboxPage() {
   const { leads, select, structure, tenantId, refresh } = useApp();
+  const pageFrame = "mx-auto w-full max-w-[1600px] min-w-0";
+  const { user } = useAuth();
+  const currentUserId = user?.id ?? null;
   const qc = useQueryClient();
   const nav = useNavigate();
   const ai = useServerFn(aiAssist);
   const send = useServerFn(waSend);
   const receive = useServerFn(waReceive);
 
+  // Conversas: `clients` (externo) vs `team` (interno). Sem nova sidebar. `Equipe` só se vínculo real + `is_member`. RLS é fonte de verdade.
+  const [scope, setScope] = useState<"clients" | "team">("clients");
   const [activeId, setActive] = useState<string | null>(null);
+
+  const teamsQ = useQuery({
+    queryKey: ["my-teams", tenantId, currentUserId],
+    enabled: !!tenantId && !!currentUserId,
+    queryFn: () => getMyTeams(tenantId!, currentUserId!),
+    refetchInterval: 30000,
+  });
+  const canTeam = (teamsQ.data?.length ?? 0) > 0; // `Equipe` só com vínculo real `team_members`; RLS validates. `isAdmin` no esconde; UI hides.
   const [search, setSearch] = useState("");
   const [text, setText] = useState("");
   const [openInWhatsApp, setOpenInWhatsApp] = useState(true);
@@ -83,7 +100,7 @@ function InboxPage() {
     (l) =>
       l.name.toLowerCase().includes(search.toLowerCase()) ||
       (l.phone && l.phone.includes(search)) ||
-      (l.company && l.company.toLowerCase().includes(search.toLowerCase()))
+      (l.company && l.company.toLowerCase().includes(search.toLowerCase())),
   );
 
   const lead = leads.find((l) => l.id === activeId) ?? filteredLeads[0] ?? leads[0];
@@ -126,7 +143,7 @@ function InboxPage() {
         },
         () => {
           void qc.invalidateQueries({ queryKey: ["wa", tenantId, lead.id] });
-        }
+        },
       )
       .subscribe();
 
@@ -135,15 +152,34 @@ function InboxPage() {
     };
   }, [tenantId, lead?.id, qc]);
 
+  if (scope === "team" && canTeam && tenantId && currentUserId) {
+    return (
+      <div className={cn("space-y-4", pageFrame)}>
+        <PageHeader
+          title="Conversas · Equipe"
+          sub="Comunicação interna da organização. Multi-equipe real; RLS."
+        >
+          <NotificationsMenu tenantId={tenantId ?? ""} currentUserId={currentUserId} />
+        </PageHeader>
+        <ScopeToggle scope={scope} setScope={setScope} canTeam={canTeam} />
+        <TeamChat tenantId={tenantId} currentUserId={currentUserId} />
+      </div>
+    );
+  }
+
   if (!lead) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4">
-        <PageHeader title="Conversas WhatsApp" sub="Atendimento e histórico em tempo real" />
+      <div className={cn("space-y-4", pageFrame)}>
+        <PageHeader title="Conversas WhatsApp" sub="Atendimento e histórico em tempo real">
+          <NotificationsMenu tenantId={tenantId ?? ""} currentUserId={currentUserId} />
+        </PageHeader>
+        <ScopeToggle scope={scope} setScope={setScope} canTeam={canTeam} />
         <div className="rounded-2xl border border-[#E0D5C3] bg-[#FFFDF9] p-12 text-center shadow-xs">
           <MessageSquare className="mx-auto size-12 text-[#C25E38]/50 mb-3" />
           <h3 className="text-lg font-bold text-[#2B2520]">Nenhum cliente cadastrado ainda</h3>
           <p className="text-sm text-[#7A6F62] max-w-md mx-auto mt-1 mb-6">
-            Adicione seu primeiro lead pelo Funil de Vendas ou pela aba Contatos com telefone para iniciar conversas.
+            Adicione seu primeiro lead pelo Funil de Vendas ou pela aba Contatos com telefone para
+            iniciar conversas.
           </p>
           <Button asChild className="bg-[#C25E38] hover:bg-[#A84F2E] text-white">
             <Link to="/pipeline">Ir para o Funil de Vendas</Link>
@@ -181,7 +217,7 @@ function InboxPage() {
       // Abrir no WhatsApp Web caso solicitado
       if (openInWhatsApp && cleanPhone) {
         const waLink = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(
-          msgText.trim()
+          msgText.trim(),
         )}`;
         window.open(waLink, "_blank", "noopener,noreferrer");
       }
@@ -227,10 +263,19 @@ function InboxPage() {
       const r = await ai({
         data: {
           task: "copilot",
-          context: `Cliente: ${lead.name}, empresa ${lead.company || "não informada"}, valor R$ ${lead.value}, etapa ${lead.stage}, histórico de notas: ${lead.timeline.slice(-3).map((e) => e.text).join(" | ")}.`,
+          context: `Cliente: ${lead.name}, empresa ${lead.company || "não informada"}, valor R$ ${lead.value}, etapa ${lead.stage}, histórico de notas: ${lead.timeline
+            .slice(-3)
+            .map((e) => e.text)
+            .join(" | ")}.`,
           messages: history.length
             ? history
-            : [{ role: "user", content: "Ainda não há mensagens trocadas. Sugira uma abordagem consultiva de alta conversão para o WhatsApp." }],
+            : [
+                {
+                  role: "user",
+                  content:
+                    "Ainda não há mensagens trocadas. Sugira uma abordagem consultiva de alta conversão para o WhatsApp.",
+                },
+              ],
         },
       });
       if (r.error) toast.error(r.error);
@@ -241,7 +286,7 @@ function InboxPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className={cn("space-y-4", pageFrame)}>
       <PageHeader
         title="Conversas WhatsApp"
         sub={
@@ -250,9 +295,15 @@ function InboxPage() {
             : "Central de atendimento inteligente e sincronizada com WhatsApp"
         }
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <NotificationsMenu tenantId={tenantId ?? ""} currentUserId={currentUserId} />
           {cleanPhone && (
-            <Button asChild size="sm" variant="outline" className="text-xs border-[#25D366] text-[#128C7E] hover:bg-[#25D366]/10">
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+              className="text-xs border-[#25D366] text-[#128C7E] hover:bg-[#25D366]/10"
+            >
               <a href={`https://wa.me/${cleanPhone}`} target="_blank" rel="noreferrer">
                 <ExternalLink className="mr-1.5 size-3.5" /> Abrir no WhatsApp Web
               </a>
@@ -264,7 +315,11 @@ function InboxPage() {
         </div>
       </PageHeader>
 
-      <div className="grid h-[calc(100vh-12rem)] grid-cols-1 overflow-hidden rounded-2xl border border-[#E0D5C3] bg-[#FFFDF9] shadow-sm md:grid-cols-[280px_1fr_300px]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ScopeToggle scope={scope} setScope={setScope} canTeam={canTeam} />
+      </div>
+
+      <div className="grid h-[calc(100dvh-18rem)] w-full min-w-0 grid-cols-1 overflow-hidden rounded-2xl border border-[#E0D5C3] bg-[#FFFDF9] shadow-sm md:grid-cols-[280px_1fr_300px]">
         {/* COLUNA ESQUERDA: LISTA DE CLIENTES */}
         <div className="flex flex-col border-r border-[#EAE2D5] bg-[#FBF9F5]">
           <div className="p-3 border-b border-[#EAE2D5]">
@@ -291,7 +346,7 @@ function InboxPage() {
                   }}
                   className={cn(
                     "w-full p-3 text-left transition-colors flex items-start gap-3 hover:bg-[#F3EDE2]",
-                    isSelected && "bg-[#EFE8DC] font-medium"
+                    isSelected && "bg-[#EFE8DC] font-medium",
                   )}
                 >
                   <div className="size-8 rounded-full bg-[#C25E38]/15 text-[#C25E38] font-bold text-xs grid place-items-center shrink-0 mt-0.5">
@@ -309,8 +364,8 @@ function InboxPage() {
                             l.temp === "quente"
                               ? "bg-rose-100 text-rose-700"
                               : l.temp === "morno"
-                              ? "bg-amber-100 text-amber-700"
-                              : "bg-blue-100 text-blue-700"
+                                ? "bg-amber-100 text-amber-700"
+                                : "bg-blue-100 text-blue-700",
                           )}
                         >
                           {l.temp}
@@ -365,7 +420,8 @@ function InboxPage() {
                     <DialogTitle>Registrar resposta recebida de {lead.name}</DialogTitle>
                   </DialogHeader>
                   <p className="text-xs text-muted-foreground">
-                    Cole ou digite o que o cliente enviou no WhatsApp para manter o histórico 100% completo e alimentar o Copiloto de IA:
+                    Cole ou digite o que o cliente enviou no WhatsApp para manter o histórico 100%
+                    completo e alimentar o Copiloto de IA:
                   </p>
                   <Textarea
                     rows={4}
@@ -421,9 +477,12 @@ function InboxPage() {
                 <div className="size-12 rounded-full bg-[#EFE8DC] text-[#C25E38] grid place-items-center mx-auto">
                   <MessageSquare className="size-6" />
                 </div>
-                <h4 className="text-sm font-bold text-[#2B2520]">Nenhuma mensagem registrada ainda</h4>
+                <h4 className="text-sm font-bold text-[#2B2520]">
+                  Nenhuma mensagem registrada ainda
+                </h4>
                 <p className="text-xs text-[#7A6F62] leading-relaxed">
-                  Digite sua mensagem abaixo para registrar no sistema e abrir diretamente no WhatsApp de <strong>{lead.name}</strong>.
+                  Digite sua mensagem abaixo para registrar no sistema e abrir diretamente no
+                  WhatsApp de <strong>{lead.name}</strong>.
                 </p>
               </div>
             ) : (
@@ -436,14 +495,14 @@ function InboxPage() {
                       "max-w-[80%] rounded-2xl p-3.5 shadow-2xs text-xs sm:text-sm leading-relaxed transition-all",
                       isOut
                         ? "ml-auto bg-[#E7F8EE] border border-[#B9EAC8] text-[#134E27] rounded-tr-xs"
-                        : "mr-auto bg-white border border-[#E7DED0] text-[#2B2520] rounded-tl-xs"
+                        : "mr-auto bg-white border border-[#E7DED0] text-[#2B2520] rounded-tl-xs",
                     )}
                   >
                     <div className="whitespace-pre-wrap">{m.body}</div>
                     <div
                       className={cn(
                         "mt-1.5 flex items-center gap-1.5 text-[10px]",
-                        isOut ? "justify-end text-[#166534]/70" : "text-[#7A6F62]"
+                        isOut ? "justify-end text-[#166534]/70" : "text-[#7A6F62]",
                       )}
                     >
                       <span>
@@ -542,7 +601,8 @@ function InboxPage() {
               <Bot className="size-4 text-[#C25E38]" /> Copiloto IA de Vendas
             </div>
             <p className="text-xs text-[#7A6F62] leading-relaxed">
-              Analisa a conversa e sugere respostas perspicazes para quebrar objeções e avançar a venda.
+              Analisa a conversa e sugere respostas perspicazes para quebrar objeções e avançar a
+              venda.
             </p>
             <Button
               size="sm"
@@ -602,9 +662,7 @@ function InboxPage() {
 
               <div>
                 <span className="text-[#9C9082] block text-[10px]">Etapa do Funil</span>
-                <span className="font-semibold text-[#2B2520] capitalize">
-                  {lead.stage}
-                </span>
+                <span className="font-semibold text-[#2B2520] capitalize">{lead.stage}</span>
               </div>
 
               <div>
@@ -633,6 +691,37 @@ function InboxPage() {
           </div>
         </aside>
       </div>
+    </div>
+  );
+}
+function ScopeToggle({
+  scope,
+  setScope,
+  canTeam,
+}: {
+  scope: "clients" | "team";
+  setScope: (s: "clients" | "team") => void;
+  canTeam: boolean;
+}) {
+  if (!canTeam) return null;
+  return (
+    <div className="flex rounded-xl border border-[#E0D5C3] bg-[#F7F3EB] p-1 text-xs">
+      <Button
+        size="sm"
+        variant={scope === "clients" ? "default" : "ghost"}
+        className="h-8 px-3"
+        onClick={() => setScope("clients")}
+      >
+        Clientes
+      </Button>
+      <Button
+        size="sm"
+        variant={scope === "team" ? "default" : "ghost"}
+        className="h-8 px-3"
+        onClick={() => setScope("team")}
+      >
+        Equipe
+      </Button>
     </div>
   );
 }

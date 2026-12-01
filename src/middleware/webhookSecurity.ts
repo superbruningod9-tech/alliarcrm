@@ -3,8 +3,9 @@
 // Provides JSON body parsing, Zod validation, token authentication, input sanitization,
 // basic in‑memory rate‑limiting, and standardized error responses.
 
-import type { Request } from "@tanstack/react-router";
+// `Request` global.
 import { z, ZodSchema } from "zod";
+import { secureEqual } from "@/lib/secure-compare";
 
 /**
  * Simple in‑memory rate limiter (per IP).
@@ -36,8 +37,8 @@ class RateLimiter {
 
 // One global limiter instance – can be tuned via env vars if needed.
 const limiter = new RateLimiter(
-  Number(process.env.RATE_LIMIT_MAX_REQUESTS) || 60,
-  Number(process.env.RATE_LIMIT_WINDOW_MS) || 60_000,
+  Number(process.env["RATE_LIMIT_MAX_REQUESTS"]) || 60,
+  Number(process.env["RATE_LIMIT_WINDOW_MS"]) || 60_000,
 );
 
 /**
@@ -97,7 +98,7 @@ export async function validateWebhook<T>(
       return { valid: false, error: jsonError(401, "Missing Bearer token") };
     }
     const provided = authHeader.slice(7).trim();
-    if (provided !== expected) {
+    if (!secureEqual(provided, expected)) {
       return { valid: false, error: jsonError(401, "Invalid token") };
     }
   }

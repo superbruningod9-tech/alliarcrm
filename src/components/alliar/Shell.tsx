@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Columns3,
   GraduationCap,
@@ -239,6 +240,45 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const renderNavContent = (isCollapsed: boolean, onNavigate?: () => void) => (
     <>
+      {/* PERFIL INTEGRADO NO CANTO ESQUERDO */}
+      {!isCollapsed ? (
+        <Link
+          to="/perfil"
+          onClick={() => onNavigate?.()}
+          className="mb-3 flex items-start gap-2.5 rounded-xl border border-sidebar-border/80 bg-background/70 p-2.5 hover:bg-background transition-colors"
+        >
+          <div className="size-10 rounded-xl overflow-hidden bg-primary/10 text-primary grid place-items-center text-xs font-bold shrink-0 ring-1 ring-border/60">
+            {headerAvatar ? (
+              <img src={headerAvatar} alt="Foto de perfil" className="size-full object-cover" />
+            ) : (
+              avatarInitials(app.userName)
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-sidebar-foreground truncate">{app.userName}</p>
+            <p className="text-[10px] text-muted-foreground truncate">
+              {app.structure === "equipe" ? "Modo Equipe" : "Modo Solo"}
+            </p>
+            <p className="mt-0.5 text-[10px] text-primary/90 font-medium truncate">
+              {app.tenants.find((t) => t.id === app.tenantId)?.name || "Alliar CRM"}
+            </p>
+          </div>
+        </Link>
+      ) : (
+        <Link
+          to="/perfil"
+          onClick={() => onNavigate?.()}
+          title={app.userName}
+          className="mb-3 mx-auto size-9 rounded-xl overflow-hidden bg-primary/10 text-primary grid place-items-center text-xs font-bold ring-1 ring-border/60"
+        >
+          {headerAvatar ? (
+            <img src={headerAvatar} alt="Foto de perfil" className="size-full object-cover" />
+          ) : (
+            avatarInitials(app.userName)
+          )}
+        </Link>
+      )}
+
       {/* BUSCA RÁPIDA */}
       {isCollapsed ? (
         <Tooltip>
@@ -617,7 +657,17 @@ export function Shell({ children }: { children: ReactNode }) {
           ) : !app.tenantId ? (
             <CompanySetup />
           ) : (
-            children
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={path}
+                initial={{ opacity: 0, y: 10, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {children}
+              </motion.div>
+            </AnimatePresence>
           )}
         </main>
       </div>

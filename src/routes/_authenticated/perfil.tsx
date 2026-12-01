@@ -401,6 +401,15 @@ function ProfilePage() {
                         obj.avatarUrl = newUrl;
                         localStorage.setItem(`alliar:profile_card:${user.id}`, JSON.stringify(obj));
                       } catch {}
+                      void supabase
+                        .from("profiles")
+                        .upsert({ id: user.id, avatar_url: newUrl, display_name: name.trim() || "Vendedor" })
+                        .then(({ error }) => {
+                          if (!error) {
+                            void queryClient.invalidateQueries({ queryKey: ["profile-avatar", user.id] });
+                            void queryClient.invalidateQueries({ queryKey: ["crm"] });
+                          }
+                        });
                     }
                   }}
                 />

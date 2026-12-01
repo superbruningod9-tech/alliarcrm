@@ -15,6 +15,7 @@ import {
   MessageSquare,
   PlusCircle,
   User,
+  Users,
   Search,
   ArrowRight,
   ShieldAlert,
@@ -22,6 +23,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useApp } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { seo } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import { aiAssist } from "@/lib/ai.functions";
@@ -58,12 +60,27 @@ const SNIPPETS = [
 ];
 
 function InboxPage() {
-  const { leads, select, structure, tenantId, refresh } = useApp();
+  const { leads, select, structure, tenantId, refresh, members, userName } = useApp();
+  const { user } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();
   const ai = useServerFn(aiAssist);
   const send = useServerFn(waSend);
   const receive = useServerFn(waReceive);
+
+  const [chatMode, setChatMode] = useState<"clients" | "team">("clients");
+  const [teamRoomId, setTeamRoomId] = useState<string>("geral");
+  const [teamInput, setTeamInput] = useState("");
+  const [teamMessages, setTeamMessages] = useState<
+    { id: string; roomId: string; senderId: string; senderName: string; text: string; leadId?: string | undefined; leadName?: string | undefined; at: string }[]
+  >(() => {
+    try {
+      const raw = localStorage.getItem(`alliar:team_chat:${tenantId ?? "default"}`);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [activeId, setActive] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -240,18 +257,86 @@ function InboxPage() {
     }
   };
 
+  // Persistência e Realtime Broadcast para chat Vendedor x Vendedor
+  useEffect(() => {
+    try {
+      localStorage.setItem(`alliar:team_chat:${tenantId ?? "default"}`, JSON.stringify(teamMessages.slice(-100)));
+    } catch {}
+  }, [teamMessages, tenantId]);
+
+  useEffect(() => {
+    if (!tenantId) return;
+    const ch = supabase
+      .channel(`team-chat-${tenantId}`)
+      .on("broadcast", { event: "team_msg" }, ({ payload }) => {
+        if (!payload || typeof payload !== "object") return;
+        const msg = payload as typeof teamMessages[number];
+        setTeamMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      })
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(ch);
+    };
+  }, [tenantId]);
+
+  const sendTeamMessage = async (customText?: string, attachedLead?: { id: string; name: string }) => {
+    const content = (customText ?? teamInput).trim();
+    if (!content) return;
+    const msg = {
+      id: `tm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      roomId: teamRoomId,
+      senderId: user?.id ?? "me",
+      senderName: userName || "Vendedor",
+      text: content,
+      leadId: attachedLead?.id,
+      leadName: attachedLead?.name,
+      at: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+    };
+    setTeamMessages((prev) => [...prev, msg]);
+    if (!customText) setTeamInput("");
+    if (tenantId) {
+      await supabase.channel(`team-chat-${tenantId}`).send({
+        type: "broadcast",
+        event: "team_msg",
+        payload: msg,
+      });
+    }
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
         title="Conversas WhatsApp"
         sub={
-          structure === "equipe"
-            ? "Atendimento compartilhado e histórico centralizado de clientes"
-            : "Central de atendimento inteligente e sincronizada com WhatsApp"
+          chatMode === "team"
+            ? "Comunicação interna em tempo real entre vendedores da equipe"
+            : structure === "equipe"
+              ? "Atendimento compartilhado e histórico centralizado de clientes"
+              : "Central de atendimento inteligente e sincronizada com WhatsApp"
         }
       >
-        <div className="flex items-center gap-2">
-          {cleanPhone && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl border border-border bg-muted/40 p-0.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={chatMode === "clients" ? "default" : "ghost"}
+              onClick={() => setChatMode("clients")}
+              className="h-7 rounded-lg px-2.5 text-xs gap-1.5"
+            >
+              <MessageSquare className="size-3.5" /> Clientes
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={chatMode === "team" ? "default" : "ghost"}
+              onClick={() => setChatMode("team")}
+              className="h-7 rounded-lg px-2.5 text-xs gap-1.5"
+            >
+              <Users className="size-3.5" /> Vendedor x Vendedor
+            </Button>
+          </div>
+          {chatMode === "clients" && cleanPhone && (
             <Button asChild size="sm" variant="outline" className="text-xs border-[#25D366] text-[#128C7E] hover:bg-emerald-500/10">
               <a href={`https://wa.me/${cleanPhone}`} target="_blank" rel="noreferrer">
                 <ExternalLink className="mr-1.5 size-3.5" /> Abrir no WhatsApp Web
@@ -264,6 +349,144 @@ function InboxPage() {
         </div>
       </PageHeader>
 
+      {chatMode === "team" ? (
+        <div className="alliar-fade-up grid h-[calc(100vh-12rem)] grid-cols-1 overflow-hidden rounded-2xl border border-border bg-card shadow-sm md:grid-cols-[260px_1fr]">
+          {/* LISTA DE VENDEDORES / CANAIS */}
+          <div className="flex flex-col border-r border-border bg-muted/10 overflow-y-auto p-2 space-y-1">
+            <div className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Canais & Equipe
+            </div>
+            <button
+              type="button"
+              onClick={() => setTeamRoomId("geral")}
+              className={cn(
+                "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-colors",
+                teamRoomId === "geral" ? "bg-primary text-primary-foreground" : "hover:bg-muted/60"
+              )}
+            >
+              <Users className="size-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">Canal Geral da Equipe</div>
+                <div className="truncate text-[10px] opacity-80">Todos os vendedores</div>
+              </div>
+            </button>
+
+            {members
+              .filter((m) => m.user_id !== user?.id)
+              .map((m) => (
+                <button
+                  key={m.user_id}
+                  type="button"
+                  onClick={() => setTeamRoomId(m.user_id)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-colors",
+                    teamRoomId === m.user_id ? "bg-primary text-primary-foreground" : "hover:bg-muted/60"
+                  )}
+                >
+                  <div className="size-7 rounded-lg bg-primary/15 text-primary grid place-items-center text-[11px] font-bold shrink-0 overflow-hidden">
+                    {m.avatar_url ? (
+                      <img src={m.avatar_url} alt={m.display_name} className="size-full object-cover" />
+                    ) : (
+                      (m.display_name || "V").slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold">{m.display_name || m.email}</div>
+                    <div className="truncate text-[10px] opacity-80 capitalize">{m.role}</div>
+                  </div>
+                </button>
+              ))}
+          </div>
+
+          {/* ÁREA DE CHAT VENDEDOR X VENDEDOR */}
+          <div className="flex flex-col h-full min-w-0">
+            <div className="flex items-center justify-between border-b px-4 py-3 bg-muted/20">
+              <div className="flex items-center gap-2">
+                <Users className="size-4 text-primary" />
+                <span className="text-sm font-semibold">
+                  {teamRoomId === "geral"
+                    ? "Canal Geral da Equipe"
+                    : members.find((m) => m.user_id === teamRoomId)?.display_name || "Conversa Direta"}
+                </span>
+              </div>
+              {lead && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px] rounded-lg gap-1"
+                  onClick={() => void sendTeamMessage(`📌 Compartilhei o lead: ${lead.name} (${lead.company})`, { id: lead.id, name: lead.name })}
+                >
+                  <ArrowRight className="size-3" /> Enviar lead atual ({lead.name})
+                </Button>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5 text-xs">
+              {teamMessages.filter((m) => m.roomId === teamRoomId).length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center text-muted-foreground gap-1.5">
+                  <Users className="size-8 opacity-30" />
+                  <p className="font-medium">Nenhuma mensagem neste canal ainda.</p>
+                  <p className="text-[11px]">Alinhe passagens de leads e estratégias com sua equipe em tempo real.</p>
+                </div>
+              ) : (
+                teamMessages
+                  .filter((m) => m.roomId === teamRoomId)
+                  .map((m) => {
+                    const isMe = m.senderId === (user?.id ?? "me");
+                    return (
+                      <div key={m.id} className={cn("flex flex-col max-w-[80%]", isMe ? "ml-auto items-end" : "mr-auto")}>
+                        <span className="text-[10px] text-muted-foreground mb-0.5 px-1">
+                          {m.senderName} · {m.at}
+                        </span>
+                        <div
+                          className={cn(
+                            "rounded-2xl px-3.5 py-2 leading-relaxed",
+                            isMe ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
+                          )}
+                        >
+                          <p>{m.text}</p>
+                          {m.leadId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                select(m.leadId!);
+                                toast.info(`Lead "${m.leadName}" aberto.`);
+                              }}
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-background/20 px-2 py-0.5 text-[10px] font-semibold underline"
+                            >
+                              Abrir ficha: {m.leadName}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+
+            <div className="border-t p-3 bg-card">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendTeamMessage();
+                }}
+                className="flex items-center gap-2"
+              >
+                <Input
+                  value={teamInput}
+                  onChange={(e) => setTeamInput(e.target.value)}
+                  placeholder="Escreva para sua equipe de vendas…"
+                  className="h-9 text-xs rounded-xl"
+                />
+                <Button type="submit" size="sm" disabled={!teamInput.trim()} className="h-9 px-3 rounded-xl">
+                  <Send className="size-3.5" />
+                </Button>
+              </form>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="grid h-[calc(100vh-12rem)] grid-cols-1 overflow-hidden rounded-2xl border border-border bg-card shadow-sm md:grid-cols-[280px_1fr_300px]">
         {/* COLUNA ESQUERDA: LISTA DE CLIENTES */}
         <div className="flex flex-col border-r border-[#EAE2D5] bg-[#FBF9F5]">
@@ -633,6 +856,7 @@ function InboxPage() {
           </div>
         </aside>
       </div>
+      )}
     </div>
   );
 }

@@ -8,39 +8,46 @@ const ENDPOINTS = [
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ];
 
-const KEYS = ["shop", "amenity", "office", "craft", "tourism", "healthcare", "leisure", "company"];
+const KEYS = ["shop", "amenity", "office", "craft", "tourism", "healthcare", "leisure", "company", "industrial", "man_made", "building"];
 
-export function buildOverpassQuery(b: BBox, selectors: string[], keywords: string[] = [], limit = 500): string {
+export function buildOverpassQuery(b: BBox, selectors: string[], keywords: string[] = [], limit = 800): string {
   const box = `${b.latMin},${b.lngMin},${b.latMax},${b.lngMax}`;
-  const sel = selectors.length ? selectors.filter((s) => /^[a-z_]+=[a-z_]+$/.test(s)) : [];
+  const sel = selectors.length ? selectors.filter((s) => /^[a-z_]+=[a-z_*]+$/.test(s)) : [];
   
   const parts: string[] = [];
 
-  // 1. Tag selectors (ex: shop=pet, amenity=dentist)
+  // 1. Tag selectors (ex: shop=pet, amenity=dentist, industrial=*)
   for (const s of sel) {
     const [k, v] = s.split("=");
-    parts.push(`node["${k}"="${v}"]["name"](${box});`);
-    parts.push(`way["${k}"="${v}"]["name"](${box});`);
+    if (v === "*") {
+      parts.push(`node["${k}"]["name"](${box});`);
+      parts.push(`way["${k}"]["name"](${box});`);
+    } else {
+      parts.push(`node["${k}"="${v}"]["name"](${box});`);
+      parts.push(`way["${k}"="${v}"]["name"](${box});`);
+    }
   }
 
-  // 2. Case-insensitive search by name if keywords exist
-  for (const kw of keywords.slice(0, 4)) {
+  // 2. Case-insensitive search by name, brand, or description if keywords exist
+  for (const kw of keywords.slice(0, 6)) {
     const safeKw = kw.trim().replace(/["\\]/g, "");
     if (safeKw.length >= 3) {
       parts.push(`node["name"~"${safeKw}",i](${box});`);
       parts.push(`way["name"~"${safeKw}",i](${box});`);
+      parts.push(`node["description"~"${safeKw}",i]["name"](${box});`);
+      parts.push(`way["description"~"${safeKw}",i]["name"](${box});`);
     }
   }
 
   // Fallback: se nada específico foi passado, busca categorias de negócios gerais com nome
   if (!parts.length) {
-    for (const k of KEYS.slice(0, 4)) {
+    for (const k of KEYS.slice(0, 6)) {
       parts.push(`node["${k}"]["name"](${box});`);
       parts.push(`way["${k}"]["name"](${box});`);
     }
   }
 
-  return `[out:json][timeout:15];(${parts.join("")});out center tags ${limit};`;
+  return `[out:json][timeout:25];(${parts.join("")});out center tags ${limit};`;
 }
 
 export function parseOverpass(json: { elements?: any[] }): RawRecord[] {
@@ -90,7 +97,7 @@ export async function searchOverpass(
   for (let i = 0; i < ENDPOINTS.length; i++) {
     const url = ENDPOINTS[i]!;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const timer = setTimeout(() => ctrl.abort(), 9000);
     try {
       const r = await fetchImpl(url, {
         method: "POST",

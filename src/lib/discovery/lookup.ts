@@ -1,6 +1,7 @@
 import type { BBox, RawRecord } from "./types";
 import { runQuadtree, type Cell } from "./quadtree";
 import { searchOverpass, searchNominatim } from "./osm";
+import { expandNiches } from "./synonyms";
 import { extractFromHtml, isSafePublicUrl } from "./crawler";
 import { normalizeBrPhone } from "./phone";
 
@@ -238,11 +239,12 @@ export async function searchGooglePlacesMultiQuadrant(
       }
     };
 
-    await runSource("Overpass", () => searchOverpass(bbox, [], uniqueKeywords, realFetch));
+    const osmSelectors = expandNiches(uniqueKeywords).osm;
+    await runSource("Overpass", () => searchOverpass(bbox, osmSelectors, uniqueKeywords, realFetch));
 
     // Mesmo quando Overpass retorna resultados parciais, complementa com Nominatim usando os termos principais sem repetição
     if (combined.length < maxItems && uniqueKeywords.length > 0) {
-      for (const kw of uniqueKeywords.slice(0, 2)) {
+      for (const kw of uniqueKeywords.slice(0, 4)) {
         if (combined.length >= maxItems) break;
         const qKey = `nominatim:${kw.toLowerCase()}:${city.toLowerCase()}`;
         if (executedQueries.has(qKey)) continue;

@@ -368,3 +368,40 @@ html[data-theme="mint-glass"] body {
 .google-auth { background: var(--google-bg); color: var(--google-fg); border-color: var(--google-border); }
 :root { --google-bg: oklch(1 0 0); --google-fg: oklch(0.239 0 0); --google-border: oklch(0.565 0.006 140); }
 .dark { --google-bg: oklch(0.188 0.002 280); --google-fg: oklch(0.916 0.002 130); --google-border: oklch(0.651 0.006 140); }
+
+@keyframes alliar-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes alliar-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+.alliar-fade-up {
+  animation: alliar-fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.alliar-card-hover {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+.alliar-card-hover:hover {
+  transform: translateY(-2px);
+}
+
+.alliar-btn-press {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+}
+.alliar-btn-press:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -54,6 +54,13 @@ import { Route as ApiPublicB2bMetricsRouteImport } from './routes/api/public/b2b
 import { Route as ApiPublicWebhooksMetaAdsRouteImport } from './routes/api/public/webhooks/meta-ads'
 import { Route as ApiPublicWebhooksPaymentRouteImport } from './routes/api/public/webhooks/payment'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
+import { Route as AuthenticatedEmailMarketingRouteImport } from './routes/_authenticated/email-marketing'
+import { Route as AuthenticatedFormulariosInteligentesRouteImport } from './routes/_authenticated/formularios-inteligentes'
+import { Route as AuthenticatedLandingPagesRouteImport } from './routes/_authenticated/landing-pages'
+import { Route as AuthenticatedPlanosRouteImport } from './routes/_authenticated/planos'
+import { Route as AuthenticatedPopupsRouteImport } from './routes/_authenticated/popups'
+import { Route as AuthenticatedTesteABRouteImport } from './routes/_authenticated/teste-ab'
+import { Route as AuthenticatedWebPushRouteImport } from './routes/_authenticated/web-push'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -196,6 +203,42 @@ const AuthenticatedWhatsappRoute = AuthenticatedWhatsappRouteImport.update({
   path: '/whatsapp',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedEmailMarketingRoute = AuthenticatedEmailMarketingRouteImport.update({
+  id: '/email-marketing',
+  path: '/email-marketing',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedFormulariosInteligentesRoute =
+  AuthenticatedFormulariosInteligentesRouteImport.update({
+    id: '/formularios-inteligentes',
+    path: '/formularios-inteligentes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedLandingPagesRoute = AuthenticatedLandingPagesRouteImport.update({
+  id: '/landing-pages',
+  path: '/landing-pages',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPlanosRoute = AuthenticatedPlanosRouteImport.update({
+  id: '/planos',
+  path: '/planos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPopupsRoute = AuthenticatedPopupsRouteImport.update({
+  id: '/popups',
+  path: '/popups',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedTesteABRoute = AuthenticatedTesteABRouteImport.update({
+  id: '/teste-ab',
+  path: '/teste-ab',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedWebPushRoute = AuthenticatedWebPushRouteImport.update({
+  id: '/web-push',
+  path: '/web-push',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const VendedorIdRoute = VendedorIdRouteImport.update({
   id: '/vendedor/$id',
   path: '/vendedor/$id',
@@ -315,6 +358,13 @@ export interface FileRoutesByFullPath {
   '/saude': typeof AuthenticatedSaudeRoute
   '/treino': typeof AuthenticatedTreinoRoute
   '/whatsapp': typeof AuthenticatedWhatsappRoute
+  '/email-marketing': typeof AuthenticatedEmailMarketingRoute
+  '/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
+  '/landing-pages': typeof AuthenticatedLandingPagesRoute
+  '/planos': typeof AuthenticatedPlanosRoute
+  '/popups': typeof AuthenticatedPopupsRoute
+  '/teste-ab': typeof AuthenticatedTesteABRoute
+  '/web-push': typeof AuthenticatedWebPushRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -361,6 +411,13 @@ export interface FileRoutesByTo {
   '/saude': typeof AuthenticatedSaudeRoute
   '/treino': typeof AuthenticatedTreinoRoute
   '/whatsapp': typeof AuthenticatedWhatsappRoute
+  '/email-marketing': typeof AuthenticatedEmailMarketingRoute
+  '/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
+  '/landing-pages': typeof AuthenticatedLandingPagesRoute
+  '/planos': typeof AuthenticatedPlanosRoute
+  '/popups': typeof AuthenticatedPopupsRoute
+  '/teste-ab': typeof AuthenticatedTesteABRoute
+  '/web-push': typeof AuthenticatedWebPushRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -409,6 +466,13 @@ export interface FileRoutesById {
   '/_authenticated/saude': typeof AuthenticatedSaudeRoute
   '/_authenticated/treino': typeof AuthenticatedTreinoRoute
   '/_authenticated/whatsapp': typeof AuthenticatedWhatsappRoute
+  '/_authenticated/email-marketing': typeof AuthenticatedEmailMarketingRoute
+  '/_authenticated/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
+  '/_authenticated/landing-pages': typeof AuthenticatedLandingPagesRoute
+  '/_authenticated/planos': typeof AuthenticatedPlanosRoute
+  '/_authenticated/popups': typeof AuthenticatedPopupsRoute
+  '/_authenticated/teste-ab': typeof AuthenticatedTesteABRoute
+  '/_authenticated/web-push': typeof AuthenticatedWebPushRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/_authenticated/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -457,6 +521,13 @@ export interface FileRouteTypes {
     | '/saude'
     | '/treino'
     | '/whatsapp'
+    | '/email-marketing'
+    | '/formularios-inteligentes'
+    | '/landing-pages'
+    | '/planos'
+    | '/popups'
+    | '/teste-ab'
+    | '/web-push'
     | '/vendedor/$id'
     | '/admin/dashboard'
     | '/api/b2b/enrich'
@@ -503,6 +574,13 @@ export interface FileRouteTypes {
     | '/saude'
     | '/treino'
     | '/whatsapp'
+    | '/email-marketing'
+    | '/formularios-inteligentes'
+    | '/landing-pages'
+    | '/planos'
+    | '/popups'
+    | '/teste-ab'
+    | '/web-push'
     | '/vendedor/$id'
     | '/admin/dashboard'
     | '/api/b2b/enrich'
@@ -550,6 +628,13 @@ export interface FileRouteTypes {
     | '/_authenticated/saude'
     | '/_authenticated/treino'
     | '/_authenticated/whatsapp'
+    | '/_authenticated/email-marketing'
+    | '/_authenticated/formularios-inteligentes'
+    | '/_authenticated/landing-pages'
+    | '/_authenticated/planos'
+    | '/_authenticated/popups'
+    | '/_authenticated/teste-ab'
+    | '/_authenticated/web-push'
     | '/vendedor/$id'
     | '/_authenticated/admin/dashboard'
     | '/api/b2b/enrich'
@@ -793,6 +878,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWhatsappRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/email-marketing': {
+      id: '/_authenticated/email-marketing'
+      path: '/email-marketing'
+      fullPath: '/email-marketing'
+      preLoaderRoute: typeof AuthenticatedEmailMarketingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/formularios-inteligentes': {
+      id: '/_authenticated/formularios-inteligentes'
+      path: '/formularios-inteligentes'
+      fullPath: '/formularios-inteligentes'
+      preLoaderRoute: typeof AuthenticatedFormulariosInteligentesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/landing-pages': {
+      id: '/_authenticated/landing-pages'
+      path: '/landing-pages'
+      fullPath: '/landing-pages'
+      preLoaderRoute: typeof AuthenticatedLandingPagesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/planos': {
+      id: '/_authenticated/planos'
+      path: '/planos'
+      fullPath: '/planos'
+      preLoaderRoute: typeof AuthenticatedPlanosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/popups': {
+      id: '/_authenticated/popups'
+      path: '/popups'
+      fullPath: '/popups'
+      preLoaderRoute: typeof AuthenticatedPopupsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/teste-ab': {
+      id: '/_authenticated/teste-ab'
+      path: '/teste-ab'
+      fullPath: '/teste-ab'
+      preLoaderRoute: typeof AuthenticatedTesteABRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/web-push': {
+      id: '/_authenticated/web-push'
+      path: '/web-push'
+      fullPath: '/web-push'
+      preLoaderRoute: typeof AuthenticatedWebPushRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/vendedor/$id': {
       id: '/vendedor/$id'
       path: '/vendedor/$id'
@@ -937,6 +1071,13 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSaudeRoute: typeof AuthenticatedSaudeRoute
   AuthenticatedTreinoRoute: typeof AuthenticatedTreinoRoute
   AuthenticatedWhatsappRoute: typeof AuthenticatedWhatsappRoute
+  AuthenticatedEmailMarketingRoute: typeof AuthenticatedEmailMarketingRoute
+  AuthenticatedFormulariosInteligentesRoute: typeof AuthenticatedFormulariosInteligentesRoute
+  AuthenticatedLandingPagesRoute: typeof AuthenticatedLandingPagesRoute
+  AuthenticatedPlanosRoute: typeof AuthenticatedPlanosRoute
+  AuthenticatedPopupsRoute: typeof AuthenticatedPopupsRoute
+  AuthenticatedTesteABRoute: typeof AuthenticatedTesteABRoute
+  AuthenticatedWebPushRoute: typeof AuthenticatedWebPushRoute
   AuthenticatedAdminDashboardRoute: typeof AuthenticatedAdminDashboardRoute
 }
 
@@ -962,6 +1103,13 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSaudeRoute: AuthenticatedSaudeRoute,
   AuthenticatedTreinoRoute: AuthenticatedTreinoRoute,
   AuthenticatedWhatsappRoute: AuthenticatedWhatsappRoute,
+  AuthenticatedEmailMarketingRoute: AuthenticatedEmailMarketingRoute,
+  AuthenticatedFormulariosInteligentesRoute: AuthenticatedFormulariosInteligentesRoute,
+  AuthenticatedLandingPagesRoute: AuthenticatedLandingPagesRoute,
+  AuthenticatedPlanosRoute: AuthenticatedPlanosRoute,
+  AuthenticatedPopupsRoute: AuthenticatedPopupsRoute,
+  AuthenticatedTesteABRoute: AuthenticatedTesteABRoute,
+  AuthenticatedWebPushRoute: AuthenticatedWebPushRoute,
   AuthenticatedAdminDashboardRoute: AuthenticatedAdminDashboardRoute,
 }
 

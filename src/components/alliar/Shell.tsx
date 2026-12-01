@@ -31,6 +31,13 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  Mail,
+  Layout,
+  Bell,
+  CreditCard,
+  Wand2,
+  BarChart2,
+  Wifi,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useApp } from "@/lib/store";
@@ -110,6 +117,18 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: "/treino", label: "Treino com IA", icon: GraduationCap },
       { to: "/academia", label: "Academia de Vendas", icon: BookOpen },
       { to: "/integracoes", label: "Integrações", icon: Plug },
+    ],
+  },
+  {
+    title: "Conversão",
+    items: [
+      { to: "/landing-pages", label: "Landing Pages", icon: Layout },
+      { to: "/popups", label: "Pop-ups de Captura", icon: Bell },
+      { to: "/email-marketing", label: "Email Marketing", icon: Mail },
+      { to: "/web-push", label: "Web Push", icon: Wifi },
+      { to: "/planos", label: "Planos & Preços", icon: CreditCard },
+      { to: "/formularios-inteligentes", label: "Formulários Inteligentes", icon: Wand2 },
+      { to: "/teste-ab", label: "Teste A/B", icon: BarChart2 },
     ],
   },
 ];

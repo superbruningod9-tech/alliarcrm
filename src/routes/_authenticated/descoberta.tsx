@@ -59,6 +59,23 @@ export function DiscoveryPage() {
   const [multiCityMode, setMultiCityMode] = useState(false);
   const [multiCities, setMultiCities] = useState<string[]>([]);
   const [multiCityInput, setMultiCityInput] = useState("");
+  const [ibgeCities, setIbgeCities] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!state) return;
+    fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${encodeURIComponent(state)}/municipios?orderBy=nome`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: { nome?: string }[]) => {
+        if (cancelled || !Array.isArray(rows) || rows.length === 0) return;
+        const names = rows.map((x) => x.nome).filter((x): x is string => Boolean(x));
+        if (names.length > 0) setIbgeCities(names);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [state]);
   const [cnaeQuery, setCnaeQuery] = useState("");
   const [selectedCnaes, setSelectedCnaes] = useState<string[]>([]);
   const [compareMode, setCompareMode] = useState(false);
@@ -73,6 +90,7 @@ export function DiscoveryPage() {
   const [expand, setExpand] = useState(true);
   const [bulk, setBulk] = useState("");
   const [busy, setBusy] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [continuing, setContinuing] = useState(false);
   const [enrichingBatch, setEnrichingBatch] = useState(false);
   const [enrichProgress, setEnrichProgress] = useState("");
@@ -303,6 +321,7 @@ export function DiscoveryPage() {
     }
 
     try {
+      setInitialLoading(false);
       const r = await discoverArea({
         data: {
           niches: [...new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])].filter(Boolean).slice(0, 5),
@@ -359,6 +378,7 @@ export function DiscoveryPage() {
     } finally {
       setBusy(false);
       setContinuing(false);
+      // Opcional: manter initialLoading false após primeira carga
     }
   }
 
@@ -803,15 +823,66 @@ export function DiscoveryPage() {
         sub="Busca síncrona real por cidade e nicho (OpenStreetMap, Nominatim, Receita Federal e Google Places)."
       />
 
+      {/* Skeleton de carregamento inicial */}
+      {initialLoading && (
+        <div className="min-h-screen space-y-6">
+          <div className="flex flex-col items-center justify-center min-h-[400px]">
+            <div className="rounded-2xl bg-gradient-to-br from-muted/30 via-card/50 to-muted/30 p-8 border border-muted/20 animate-pulse">
+              <div className="space-y-3 w-full max-w-md">
+                <div className="h-6 rounded bg-muted/50 w-full max-w-xs" />
+                <div className="h-6 rounded bg-muted/50 w-fit max-w-xs" />
+                <div className="h-6 rounded bg-muted/50 w-2/3 max-w-xs" />
+                <div className="h-6 rounded bg-muted/50 w-3/4 max-w-xs" />
+                <button className="rounded-full bg-primary/10 px-4 py-2 text-xs font-medium text-primary hover:bg-primary/20 transition">
+                  <span className="hidden">Iniciando busca...</span>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Conectando ao banco de dados de empresas...
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mapa sempre visível para o vendedor, independentemente da aba ativa */}
       <div className="rounded-xl border bg-card p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-primary" /> Mapa de prospecção · {mapLeads.length} empresa(s) com coordenadas</p>
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span>Mapa base: OpenStreetMap (sem chave).</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Button
+              type="button"
+              size="sm"
+              variant={mode === "pan" ? "default" : "outline"}
+              onClick={() => setMode("pan")}
+              title="Mover pelo mapa (mãozinha)"
+              className="h-7 px-2.5 text-[11px]"
+            >
+              ✋ Mover
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={mode === "circle" ? "default" : "outline"}
+              onClick={() => setMode("circle")}
+              title="Desenhar círculo de busca"
+              className="h-7 px-2.5 text-[11px]"
+            >
+              ⭕ Círculo
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={mode === "polygon" ? "default" : "outline"}
+              onClick={() => setMode("polygon")}
+              title="Desenhar polígono"
+              className="h-7 px-2.5 text-[11px]"
+            >
+              ⬠ Polígono
+            </Button>
             <Button size="sm" variant={mapProvider === "carto" ? "default" : "outline"} onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
-              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap.">
-              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Camada visual CARTO (opcional)"}
+              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap."
+              className="h-7 px-2.5 text-[11px]">
+              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Camada visual CARTO"}
             </Button>
           </div>
         </div>
@@ -826,7 +897,7 @@ export function DiscoveryPage() {
           markers={mapLeads.map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
           onMarkerClick={(i) => setSelectedMapLeadKey(mapLeads[i]?.key ?? null)}
           selectedMarker={selectedMapIndex >= 0 ? selectedMapIndex : null}
-          emptyMessage="Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas."
+          emptyMessage={stats || leads.length > 0 ? "Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas." : undefined}
           tileProvider={mapProvider}
           onTileError={() => {
             if (mapProvider === "carto") {
@@ -1040,9 +1111,12 @@ export function DiscoveryPage() {
                   if (c) setShape({ type: "circle", center: { lat: c.lat, lng: c.lng }, radiusKm });
                 }}
               >
-                {(BR_STATES.find((s) => s.uf === state)?.cities ?? []).map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
+                {(ibgeCities.length > 0
+                  ? ibgeCities
+                  : (BR_STATES.find((s) => s.uf === state)?.cities.map((c) => c.name) ?? [])
+                ).map((cityName) => (
+                  <option key={cityName} value={cityName}>
+                    {cityName}
                   </option>
                 ))}
               </select>

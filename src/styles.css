@@ -457,13 +457,142 @@ html[data-theme="mint-glass"] body {
   transform: scale(0.97);
 }
 
+/* ========================================================================= */
+/// VIBGYOR GRADIENT ACCENTS - cores vivas em gradientes sutis
+/* ========================================================================= */
+.vibrant-accent-1 {
+  background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 50%, #ff8c42 100%);
+}
+.vibrant-accent-2 {
+  background: linear-gradient(135deg, #4ecdc4 0%, #44a089 50%, #2a9d8f 100%);
+}
+.vibrant-accent-3 {
+  background: linear-gradient(135deg, #ffe66d 0%, #fd9644 50%, #f0932b 100%);
+}
+.vibrant-accent-4 {
+  background: linear-gradient(135deg, #a855f7 0%, #d946ef 50%, #ec4899 100%);
+}
+.vibrant-accent-5 {
+  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a78bfa 100%);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .vibrant-accent-1,
+  .vibrant-accent-2,
+  .vibrant-accent-3,
+  .vibrant-accent-4,
+  .vibrant-accent-5 {
+    background: none;
+  }
+}
+
+/* ========================================================================= */
+/// GEOMETRIC PATTERN OVERLAYS - formas geométricas sutis nos fundos
+/* ========================================================================= */
+.geometric-overlay {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(77, 124, 85, 0.18) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(59, 130, 246, 0.14) 0%, transparent 50%),
+    radial-gradient(circle at 70% 20%, rgba(245, 158, 11, 0.12) 0%, transparent 50%),
+    radial-gradient(circle at 30% 80%, rgba(168, 85, 247, 0.14) 0%, transparent 50%);
+}
+
+.dark .geometric-overlay {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(77, 124, 85, 0.1) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(59, 130, 246, 0.08) 0%, transparent 50%),
+    radial-gradient(circle at 70% 20%, rgba(245, 158, 11, 0.06) 0%, transparent 50%),
+    radial-gradient(circle at 30% 80%, rgba(168, 85, 247, 0.08) 0%, transparent 50%);
+}
+
+/* ========================================================================= */
+/// 3D CARD EFFECTS - sombras e elevações mais profundas
+/* ========================================================================= */
+.card-3d {
+  transition:
+    transform 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 0.3s ease,
+    transform 0.2s ease;
+}
+.card-3d:hover {
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: 0 25px 50px -12px rgba(36, 58, 40, 0.15), 0 0 0 1px rgba(77, 124, 85, 0.1);
+}
+.dark .card-3d:hover {
+  box-shadow: 0 25px 50px -12px rgba(36, 58, 40, 0.3), 0 0 0 1px rgba(77, 124, 85, 0.2);
+}
+
+/* ========================================================================= */
+/// PULSE ANIMATION - para chamar atenção em botões ou indicadores
+/* ========================================================================= */
+@keyframes alliar-pulse-subtle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+.alliar-pulse-subtle {
+  animation: alliar-pulse-subtle 2s ease-in-out infinite both;
+}
+
+/* ========================================================================= */
+/// HOVER RIPPLE EFFECT em botões
+/* ========================================================================= */
+@keyframes alliar-ripple {
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+.alliar-ripple {
+  position: relative;
+  overflow: hidden;
+}
+.alliar-ripple::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(255,255,255,0.3) 0%, transparent 50%);
+  animation: alliar-ripple 0.6s ease-out forwards;
+  opacity: 0;
+}
+
+/* ========================================================================= */
+/// FOCUS STATE ENHANCED - acessibilidade com estilo
+/* ========================================================================= */
+.focus-visible-enhanced:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ========================================================================= */
+/// ANIMATED TEXT TRANSITIONS
+/* ========================================================================= */
+@keyframes alliar-text-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.alliar-text-slide {
+  animation: alliar-text-slide 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Reduced motion adjustments */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-pulse-subtle,
+  .alliar-ripple::after {
+    animation: none !important;
+  }
+  .card-3d:hover {
+    transform: none !important;
+    box-shadow: none !important;
   }
 }

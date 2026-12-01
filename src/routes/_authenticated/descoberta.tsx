@@ -26,7 +26,7 @@ import {
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
 import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
-import { suggestB2BSearchTerms, interpretB2BSearchIntent } from "@/lib/b2b-ai.functions";
+import { suggestB2BSearchTerms, interpretB2BSearchIntent, suggestB2BRegions, diagnoseB2BSearch } from "@/lib/b2b-ai.functions";
 import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
 import { parseSmartCsv, parseSmartFile, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
 import { exportLeadsCsv } from "@/lib/discovery/export-leads";
@@ -123,6 +123,8 @@ export function DiscoveryPage() {
   // Evolução B2B: expansão progressiva + assistência de IA
   const suggestTermsFn = useServerFn(suggestB2BSearchTerms);
   const interpretIntentFn = useServerFn(interpretB2BSearchIntent);
+  const suggestRegionsFn = useServerFn(suggestB2BRegions);
+  const diagnoseSearchFn = useServerFn(diagnoseB2BSearch);
   const [progressive, setProgressive] = useState(false);
   const progressiveCancelRef = useRef(false);
   const [progressLog, setProgressLog] = useState<
@@ -139,6 +141,10 @@ export function DiscoveryPage() {
   const [mapProvider, setMapProvider] = useState<"osm" | "carto">("osm");
   const [selectedMapLeadKey, setSelectedMapLeadKey] = useState<string | null>(null);
   const [allowPaid, setAllowPaid] = useState(false);
+  const [aiRegions, setAiRegions] = useState<string[]>([]);
+  const [aiRegionsBusy, setAiRegionsBusy] = useState(false);
+  const [diagnosisText, setDiagnosisText] = useState("");
+  const [diagnosisBusy, setDiagnosisBusy] = useState(false);
 
   const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
   const hydratedKeyRef = useRef<string | null>(null);
@@ -454,6 +460,51 @@ export function DiscoveryPage() {
     }
   }
 
+  async function runRegionSuggestions() {
+    setAiRegionsBusy(true);
+    try {
+      const res = await suggestRegionsFn({ data: { city, niche: niche.trim() || undefined } });
+      if (res.error) { toast.error(res.error); return; }
+      setAiRegions(res.regions);
+      toast.success(`${res.regions.length} região(ões) sugeridas. Confirme antes de usar na pesquisa.`);
+    } catch {
+      toast.error("Não foi possível sugerir regiões agora.");
+    } finally {
+      setAiRegionsBusy(false);
+    }
+  }
+
+  async function runDiagnosis() {
+    const area = shape?.type === "circle" ? shape : { type: "circle" as const, center: CITIES[city]!, radiusKm };
+    setDiagnosisBusy(true);
+    try {
+      const res = await diagnoseSearchFn({
+        data: {
+          city,
+          niche: niche.trim() || "não informado",
+          leadCount: leads.length,
+          radiusKm: area.radiusKm,
+          terms: aiTerms.length ? aiTerms : terms,
+          stats: {
+            raw: searchStats?.raw,
+            duplicates: searchStats?.duplicatesIgnored,
+            cells: searchStats?.cells,
+            pending: searchStats?.cellsPending,
+            osm: searchStats?.sources?.osm,
+            google: searchStats?.sources?.googlePlaces,
+            receita: searchStats?.sources?.receita,
+          },
+        },
+      });
+      if (res.error) { toast.error(res.error); return; }
+      setDiagnosisText(res.text);
+    } catch {
+      toast.error("Não foi possível analisar a pesquisa agora.");
+    } finally {
+      setDiagnosisBusy(false);
+    }
+  }
+
   function applyIntentPreview() {
     if (!intentPreview) return;
     if (intentPreview.niches.length) setNiche(intentPreview.niches.join(", "));
@@ -520,6 +571,11 @@ export function DiscoveryPage() {
   }
 
   const chosen = leads.filter((l) => sel.has(l.key));
+
+  const crmCnpjs = useMemo(
+    () => new Set(app.leads.map((l) => (l.cnpj ?? "").replace(/\D/g, "")).filter((c) => c.length === 14)),
+    [app.leads],
+  );
 
   /** Enriquecimento estruturado em lote de empresas (todas as encontradas ou selecionadas) */
   async function runBatchEnrich(onlySelected = true) {
@@ -861,6 +917,42 @@ export function DiscoveryPage() {
               <Button size="sm" onClick={applyIntentPreview}>Aplicar filtros</Button>
               <Button size="sm" variant="ghost" onClick={() => setIntentPreview(null)}>Descartar</Button>
             </div>
+          </div>
+        )}
+        {/* Mais usos da IA: regiões geográficas e diagnóstico da pesquisa */}
+        <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2.5">
+          <Button size="sm" variant="outline" disabled={aiRegionsBusy} onClick={() => void runRegionSuggestions()}>
+            {aiRegionsBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <MapPin className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+            Sugerir bairros com IA
+          </Button>
+          <Button size="sm" variant="outline" disabled={diagnosisBusy} onClick={() => void runDiagnosis()}>
+            {diagnosisBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Activity className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+            Analisar resultado com IA
+          </Button>
+        </div>
+        {aiRegions.length > 0 && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold">Bairros/regiões sugeridos pela IA — confirme antes de usar</p>
+              <Button size="sm" variant="secondary" className="h-6 px-2 text-[10px]" onClick={() => {
+                setAiTerms((prev) => [...new Set([...prev, ...aiRegions.map((r) => `${r}, ${city}`)])].slice(0, 40));
+                toast.success(`${aiRegions.length} região(ões) adicionada(s) aos termos da pesquisa.`);
+              }}>Usar na pesquisa</Button>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {aiRegions.map((r) => (
+                <button key={r} type="button" className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium" onClick={() => setAiRegions((p) => p.filter((x) => x !== r))} title="Remover sugestão">
+                  {r} <span className="hover:text-destructive">×</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Sugestões são apenas termos de busca; não são dados de empresas. Clique em uma para remover.</p>
+          </div>
+        )}
+        {diagnosisText && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
+            <p className="font-semibold flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-primary" /> Análise da IA sobre esta pesquisa</p>
+            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">{diagnosisText}</p>
           </div>
         )}
       </div>
@@ -1765,6 +1857,10 @@ export function DiscoveryPage() {
               const mainPhone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
               const phoneDigits = (mainPhone?.e164 || "").replace(/\D/g, "");
               const isSelected = sel.has(l.key);
+              const leadCnpj = (l.cnpj ?? l.fiscal?.cnpj ?? "").replace(/\D/g, "");
+              const alreadyInCrm = leadCnpj.length === 14 && crmCnpjs.has(leadCnpj);
+              const multiSource = (l.sources ?? []).length > 1;
+              const needsEnrichment = (l.completeness?.overallScore ?? 100) < 60;
 
               return (
                 <div
@@ -1835,6 +1931,24 @@ export function DiscoveryPage() {
                             {l.updateStatus === "desatualizada" && (
                               <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1">
                                 <Clock className="h-2.5 w-2.5" /> Desatualizada
+                              </span>
+                            )}
+                            {multiSource && (
+                              <span
+                                className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800 flex items-center gap-1"
+                                title={`Encontrada novamente por outra fonte: ${(l.sources ?? []).join(", ")}`}
+                              >
+                                <Layers className="h-2.5 w-2.5" /> 2+ fontes
+                              </span>
+                            )}
+                            {alreadyInCrm && (
+                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center gap-1" title="CNPJ já cadastrado no funil do CRM">
+                                <UserCheck className="h-2.5 w-2.5" /> Já no CRM
+                              </span>
+                            )}
+                            {needsEnrichment && (
+                              <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border border-orange-300 dark:border-orange-800 flex items-center gap-1" title="Ficha incompleta: selecione e use o enriquecimento">
+                                <AlertCircle className="h-2.5 w-2.5" /> Enriquecer
                               </span>
                             )}
                             {l.completeness && (
@@ -2159,15 +2273,15 @@ export function DiscoveryPage() {
                       </div>
 
                       {/* Alerta de Divergências / Conflitos */}
-                      {l.conflicts && Object.keys(l.conflicts).length > 0 && (
+                      {l.conflicts && Object.values(l.conflicts).length > 0 && (
                         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200 space-y-1.5">
                           <div className="font-bold flex items-center gap-1.5 text-amber-900 dark:text-amber-300">
                             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                             <span>Divergência detectada com dados existentes:</span>
                           </div>
                           <div className="space-y-1 text-[11px]">
-                            {Object.entries(l.conflicts).map(([conflictKey, c]) => (
-                              <div key={conflictKey} className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]">
+                            {Object.values(l.conflicts).map((c, i) => (
+                              <div key={i} className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]">
                                 <div className="font-semibold text-foreground">Campo: {c.field}</div>
                                 <div className="text-muted-foreground">Valor mantido: <strong className="text-foreground">{String(c.currentValue)}</strong></div>
                                 <div className="text-muted-foreground">Valor novo descartado ({c.incomingSource}): <s>{String(c.incomingValue)}</s></div>
@@ -2190,19 +2304,19 @@ export function DiscoveryPage() {
                           <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Identificação:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.identification.status} ({l.completeness.sections.identification.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).identification.status} ({(l.completeness.sections ?? l.completeness).identification.score}%)</span>
                             </div>
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Cadastro Fiscal:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.fiscal.status} ({l.completeness.sections.fiscal.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).fiscal.status} ({(l.completeness.sections ?? l.completeness).fiscal.score}%)</span>
                             </div>
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Contatos:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.contact.status} ({l.completeness.sections.contact.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).contact.status} ({(l.completeness.sections ?? l.completeness).contact.score}%)</span>
                             </div>
                             <div className="p-1 rounded bg-background border">
                               <span className="text-muted-foreground block font-medium">Presença Digital:</span>
-                              <span className="font-bold capitalize">{l.completeness.sections.digital.status} ({l.completeness.sections.digital.score}%)</span>
+                              <span className="font-bold capitalize">{(l.completeness.sections ?? l.completeness).digital.status} ({(l.completeness.sections ?? l.completeness).digital.score}%)</span>
                             </div>
                           </div>
                           {l.completeness.missingFields.length > 0 && (

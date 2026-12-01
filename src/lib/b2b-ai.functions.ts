@@ -165,6 +165,114 @@ export const interpretB2BSearchIntent = createServerFn({ method: "POST" })
     }
   });
 
+const REGIONS_SYSTEM = [
+  "Você é o assistente de expansão geográfica B2B da Alliar CRM.",
+  "Retorne APENAS um array JSON de strings com ATÉ 10 nomes de bairros ou regiões administrativas REAIS e conhecidos da cidade informada, próximos ao centro quando fizer sentido.",
+  "Não invente nomes: se não conhecer a cidade, retorne []. Sem texto adicional.",
+].join(" ");
+
+const DIAGNOSIS_SYSTEM = [
+  "Você é o analista de prospecção B2B da Alliar CRM.",
+  "Você recebe estatísticas REAIS de uma pesquisa (número de empresas, fontes, duplicatas, raio, termos).",
+  "Em até 5 frases curtas em português do Brasil, explique por que o resultado foi pequeno ou grande e recomende próximos passos concretos: termos adicionais, bairros, raio, uso do enriquecimento.",
+  "Nunca invente números, empresas ou dados que não estejam no contexto. Sem formatação Markdown.",
+].join(" ");
+
+const B2B_QA_SYSTEM = [
+  "Você é o Copiloto B2B da Alliar CRM, especialista em prospecção de empresas no Brasil.",
+  "Responda em português do Brasil, de forma prática e objetiva, sobre: termos de busca para um segmento, bairros próximos ainda não pesquisados, como encontrar empresas semelhantes, como melhorar a qualidade dos leads e por que uma pesquisa encontrou poucas empresas.",
+  "Use somente o contexto informado. Não invente empresas, contatos ou números. Se não souber, diga que não há informação suficiente.",
+].join(" ");
+
+/** Sugere bairros reais da cidade para expandir a varredura (confirmação do usuário antes do uso). */
+export const suggestB2BRegions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({ city: z.string().min(2).max(100), niche: z.string().max(120).optional() })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const text = await runAi(REGIONS_SYSTEM, [
+        {
+          role: "user",
+          content: `Cidade: ${data.city}\nSegmento: ${data.niche ?? "não informado"}`,
+        },
+      ]);
+      const regions = [
+        ...new Set([...parseJsonStringArray(text), ...(data.niche ? [data.niche] : [])]),
+      ].slice(0, 10);
+      return { regions, error: null as string | null };
+    } catch (e) {
+      return {
+        regions: [] as string[],
+        error: e instanceof Error ? e.message : "Falha ao sugerir regiões",
+      };
+    }
+  });
+
+/** Diagnóstico explicável de uma pesquisa, baseado apenas nas estatísticas reais. */
+export const diagnoseB2BSearch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        city: z.string().max(100),
+        niche: z.string().max(200),
+        leadCount: z.number().int().min(0),
+        radiusKm: z.number().min(0).max(200),
+        terms: z.array(z.string().max(120)).max(40).default([]),
+        stats: z
+          .object({
+            raw: z.number().int().min(0).optional(),
+            duplicates: z.number().int().min(0).optional(),
+            cells: z.number().int().min(0).optional(),
+            pending: z.number().int().min(0).optional(),
+            osm: z.number().int().min(0).optional(),
+            google: z.number().int().min(0).optional(),
+            receita: z.number().int().min(0).optional(),
+          })
+          .default({}),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const text = await runAi(DIAGNOSIS_SYSTEM, [
+        {
+          role: "user",
+          content: `Cidade: ${data.city}\nSegmento: ${data.niche}\nRaio atual: ${data.radiusKm} km\nEmpresas consolidadas: ${data.leadCount}\nRegistros brutos: ${data.stats.raw ?? "não informado"}\nDuplicatas ignoradas: ${data.stats.duplicates ?? "não informado"}\nCélulas pesquisadas: ${data.stats.cells ?? "não informado"}\nCélulas pendentes: ${data.stats.pending ?? "não informado"}\nOSM: ${data.stats.osm ?? 0} · Google: ${data.stats.google ?? 0} · Receita: ${data.stats.receita ?? 0}\nTermos usados: ${data.terms.slice(0, 12).join(", ") || "nenhum"}`,
+        },
+      ]);
+      return { text, error: null as string | null };
+    } catch (e) {
+      return { text: "", error: e instanceof Error ? e.message : "Falha ao analisar a pesquisa" };
+    }
+  });
+
+/** Respostas B2B do Copiloto usando a IA do CRM (sem BYOK e sem API paga adicional). */
+export const answerB2BQuestion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({ question: z.string().min(3).max(1000), context: z.string().max(2000).default("") })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const text = await runAi(B2B_QA_SYSTEM, [
+        {
+          role: "user",
+          content: `${data.context ? `Contexto: ${data.context}\n` : ""}Pergunta: ${data.question}`,
+        },
+      ]);
+      return { text, error: null as string | null };
+    } catch (e) {
+      return { text: "", error: e instanceof Error ? e.message : "Falha ao responder" };
+    }
+  });
+
 /**
  * Pesquisa real de dados de uma empresa com IA (Copilot B2B):
  * - Reúne dados via getCompanyData (BrasilAPI + crawler profundo SSRF-safe).

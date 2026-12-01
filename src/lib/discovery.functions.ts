@@ -649,7 +649,7 @@ export const discoverBulk = createServerFn({ method: "POST" })
         } else {
           // Busca síncrona direta do nome em vez de aguardar worker offline
           try {
-            const nom = await searchNominatim(e.raw, data.city, 3);
+            const nom = await searchNominatim(e.raw, data.city, undefined, 3);
             if (nom.length > 0) recs.push(...nom);
             else pendingNames.push(e.raw);
           } catch {

@@ -22,7 +22,7 @@ import { toast } from "sonner";
 import { useApp, type Lead, type Stage } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { loadUserApiKeys, type UserApiKeys } from "@/lib/api-keys";
-import { researchCompany } from "@/lib/b2b-ai.functions";
+import { researchCompany, answerB2BQuestion } from "@/lib/b2b-ai.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -62,6 +62,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
   const app = useApp();
 
   const runResearch = useServerFn(researchCompany);
+  const runB2BAnswer = useServerFn(answerB2BQuestion);
 
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
@@ -375,7 +376,52 @@ ${context}`;
         return;
       }
 
-      // 3. Chama a IA
+      // 3. Perguntas B2B respondidas pela IA do CRM (sem chave externa)
+      const b2bPath = /prospec|descoberta/i.test(activePath ?? "");
+      const wantsB2BAdvice =
+        b2bPath &&
+        /termos?|bairr|regi[ãa]o|semelhante|filtr|qualidade|poucas empresas|encontrar mais|nicho|prospec[çc][ãa]o/i.test(
+          userText.toLowerCase(),
+        );
+      if (wantsB2BAdvice) {
+        setLoading(true);
+        try {
+          const res = await runB2BAnswer({
+            data: {
+              question: userText,
+              context: `Página: ${activePath}. Leads no funil: ${app.leads.length}. Empresa selecionada: ${researchContext?.name || "nenhuma"}. Empresa ativa: ${
+                app.tenants.find((t) => t.id === app.tenantId)?.name || "Alliar"
+              }.`,
+            },
+          });
+          const text = res.text || "Não encontrei informações suficientes para responder.";
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `reply-${Date.now()}`,
+              sender: "copilot",
+              text,
+              timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+            },
+          ]);
+          return;
+        } catch {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `err-${Date.now()}`,
+              sender: "copilot",
+              text: "Desculpe, tive uma instabilidade ao responder sobre a prospecção. Tente novamente em instantes.",
+              timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+            },
+          ]);
+          return;
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      // 4. Chama a IA
       const context = `Página atual: ${activePath || "CRM"}; Leads no funil: ${app.leads.length}; Empresa ativa: ${
         app.tenants.find((t) => t.id === app.tenantId)?.name || "Alliar"
       }; Modo: ${app.structure}; Vendedor: ${app.userName}`;
@@ -642,6 +688,34 @@ ${context}`;
                 >
                   🔑 Ajuda com APIs
                 </button>
+                {/prospec|descoberta/i.test(activePath ?? "") && (
+                  <>
+                    <button
+                      onClick={() => setInput("Quais termos posso usar para encontrar mais empresas deste segmento?")}
+                      className="rounded-full border border-primary/30 bg-background px-2.5 py-1 text-[10px] font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
+                    >
+                      🔎 Termos B2B
+                    </button>
+                    <button
+                      onClick={() => setInput("Quais bairros próximos ainda não foram pesquisados?")}
+                      className="rounded-full border border-primary/30 bg-background px-2.5 py-1 text-[10px] font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
+                    >
+                      🗺️ Bairros
+                    </button>
+                    <button
+                      onClick={() => setInput("Por que encontrei poucas empresas nesta pesquisa?")}
+                      className="rounded-full border border-primary/30 bg-background px-2.5 py-1 text-[10px] font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
+                    >
+                      📊 Diagnóstico
+                    </button>
+                    <button
+                      onClick={() => setInput("Pesquise os dados reais desta empresa")}
+                      className="rounded-full border border-primary/30 bg-background px-2.5 py-1 text-[10px] font-medium text-primary hover:bg-primary/10 transition-colors shrink-0"
+                    >
+                      🏢 Pesquisar empresa
+                    </button>
+                  </>
+                )}
               </div>
 
               {/* INPUT DE MENSAGEM */}

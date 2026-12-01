@@ -26,7 +26,7 @@ import {
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
 import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
-import { suggestB2BSearchTerms, interpretB2BSearchIntent } from "@/lib/b2b-ai.functions";
+import { suggestB2BSearchTerms, interpretB2BSearchIntent, suggestB2BRegions, diagnoseB2BSearch } from "@/lib/b2b-ai.functions";
 import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
 import { parseSmartCsv, parseSmartFile, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
 import { exportLeadsCsv } from "@/lib/discovery/export-leads";
@@ -130,6 +130,8 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   // Evolução B2B: expansão progressiva + assistência de IA
   const suggestTermsFn = useServerFn(suggestB2BSearchTerms);
   const interpretIntentFn = useServerFn(interpretB2BSearchIntent);
+  const suggestRegionsFn = useServerFn(suggestB2BRegions);
+  const diagnoseSearchFn = useServerFn(diagnoseB2BSearch);
   const [progressive, setProgressive] = useState(false);
   const progressiveCancelRef = useRef(false);
   const [progressLog, setProgressLog] = useState<
@@ -146,6 +148,10 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [mapProvider, setMapProvider] = useState<"osm" | "carto">("osm");
   const [selectedMapLeadKey, setSelectedMapLeadKey] = useState<string | null>(null);
   const [allowPaid, setAllowPaid] = useState(false);
+  const [aiRegions, setAiRegions] = useState<string[]>([]);
+  const [aiRegionsBusy, setAiRegionsBusy] = useState(false);
+  const [diagnosisText, setDiagnosisText] = useState("");
+  const [diagnosisBusy, setDiagnosisBusy] = useState(false);
 
   const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
   const hydratedKeyRef = useRef<string | null>(null);
@@ -458,6 +464,51 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
       toast.error("Não foi possível interpretar a solicitação agora.");
     } finally {
       setAiBusy("");
+    }
+  }
+
+  async function runRegionSuggestions() {
+    setAiRegionsBusy(true);
+    try {
+      const res = await suggestRegionsFn({ data: { city, niche: niche.trim() || undefined } });
+      if (res.error) { toast.error(res.error); return; }
+      setAiRegions(res.regions);
+      toast.success(`${res.regions.length} região(ões) sugeridas. Confirme antes de usar na pesquisa.`);
+    } catch {
+      toast.error("Não foi possível sugerir regiões agora.");
+    } finally {
+      setAiRegionsBusy(false);
+    }
+  }
+
+  async function runDiagnosis() {
+    const area = shape?.type === "circle" ? shape : { type: "circle" as const, center: CITIES[city]!, radiusKm };
+    setDiagnosisBusy(true);
+    try {
+      const res = await diagnoseSearchFn({
+        data: {
+          city,
+          niche: niche.trim() || "não informado",
+          leadCount: leads.length,
+          radiusKm: area.radiusKm,
+          terms: aiTerms.length ? aiTerms : terms,
+          stats: {
+            raw: searchStats?.raw,
+            duplicates: searchStats?.duplicatesIgnored,
+            cells: searchStats?.cells,
+            pending: searchStats?.cellsPending,
+            osm: searchStats?.sources?.osm,
+            google: searchStats?.sources?.googlePlaces,
+            receita: searchStats?.sources?.receita,
+          },
+        },
+      });
+      if (res.error) { toast.error(res.error); return; }
+      setDiagnosisText(res.text);
+    } catch {
+      toast.error("Não foi possível analisar a pesquisa agora.");
+    } finally {
+      setDiagnosisBusy(false);
     }
   }
 
@@ -873,6 +924,42 @@ const [importMapping, setImportMapping] = useState<Record<string, string>>({});
               <Button size="sm" onClick={applyIntentPreview}>Aplicar filtros</Button>
               <Button size="sm" variant="ghost" onClick={() => setIntentPreview(null)}>Descartar</Button>
             </div>
+          </div>
+        )}
+        {/* Mais usos da IA: regiões geográficas e diagnóstico da pesquisa */}
+        <div className="flex flex-wrap gap-2 border-t border-border/40 pt-2.5">
+          <Button size="sm" variant="outline" disabled={aiRegionsBusy} onClick={() => void runRegionSuggestions()}>
+            {aiRegionsBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <MapPin className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+            Sugerir bairros com IA
+          </Button>
+          <Button size="sm" variant="outline" disabled={diagnosisBusy} onClick={() => void runDiagnosis()}>
+            {diagnosisBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Activity className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+            Analisar resultado com IA
+          </Button>
+        </div>
+        {aiRegions.length > 0 && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold">Bairros/regiões sugeridos pela IA — confirme antes de usar</p>
+              <Button size="sm" variant="secondary" className="h-6 px-2 text-[10px]" onClick={() => {
+                setAiTerms((prev) => [...new Set([...prev, ...aiRegions.map((r) => `${r}, ${city}`)])].slice(0, 40));
+                toast.success(`${aiRegions.length} região(ões) adicionada(s) aos termos da pesquisa.`);
+              }}>Usar na pesquisa</Button>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {aiRegions.map((r) => (
+                <button key={r} type="button" className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium" onClick={() => setAiRegions((p) => p.filter((x) => x !== r))} title="Remover sugestão">
+                  {r} <span className="hover:text-destructive">×</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Sugestões são apenas termos de busca; não são dados de empresas. Clique em uma para remover.</p>
+          </div>
+        )}
+        {diagnosisText && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
+            <p className="font-semibold flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-primary" /> Análise da IA sobre esta pesquisa</p>
+            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">{diagnosisText}</p>
           </div>
         )}
       </div>

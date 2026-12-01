@@ -19,6 +19,7 @@ import {
   issueB2BApiKey, listB2BApiKeys, revokeB2BApiKey,
   listB2BWebhooks, createB2BWebhook, deleteB2BWebhook,
   exportB2BTenantData, purgeB2BTenantData,
+  saveOptionalB2BProviderFn, removeOptionalB2BProviderFn,
 } from '@/lib/b2b.functions';
 import { PageHeader } from './Shell';
 import { Button } from '@/components/ui/button';
@@ -54,6 +55,7 @@ export function B2BDashboard({ embedded = false }: { embedded?: boolean } = {}) 
   const [page, setPage] = useState(1);
   const [newApiKey, setNewApiKey] = useState<string | null>(null);
   const [apiKeyName, setApiKeyName] = useState('Integração externa');
+  const [optionalKeys, setOptionalKeys] = useState<Record<string, string>>({});
   const enabled = !!tenantId && isAdmin;
 
   const jobs = useQuery({
@@ -127,6 +129,37 @@ export function B2BDashboard({ embedded = false }: { embedded?: boolean } = {}) 
       setBusy(false);
     }
   }
+  async function saveOptional(provider: 'serper' | 'firecrawl') {
+    if (!tenantId || !optionalKeys[provider]?.trim()) return;
+    setBusy(true);
+    try {
+      await saveOptionalB2BProviderFn({
+        data: { tenantId, provider, apiKey: optionalKeys[provider]!.trim() },
+      });
+      toast.success(`Chave ${provider} salva com criptografia no backend.`);
+      setOptionalKeys((prev) => ({ ...prev, [provider]: '' }));
+      await query.invalidateQueries({ queryKey: ['b2b-connection'] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível salvar a chave.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeOptional(provider: 'serper' | 'firecrawl') {
+    if (!tenantId) return;
+    setBusy(true);
+    try {
+      await removeOptionalB2BProviderFn({ data: { tenantId, provider } });
+      toast.success(`Conexão ${provider} removida.`);
+      await query.invalidateQueries({ queryKey: ['b2b-connection'] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível remover a conexão.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function importRows() {
     if (!tenantId) return;
     setBusy(true);
@@ -510,6 +543,49 @@ export function B2BDashboard({ embedded = false }: { embedded?: boolean } = {}) 
             </p>
           </div>
         )}
+      </section>
+
+      <section className="space-y-4 border-t pt-6">
+        <h2 className="font-semibold">Provedores pagos opcionais</h2>
+        <p className="text-xs text-muted-foreground">
+          A pesquisa B2B funciona 100% com fontes gratuitas. Serper e Firecrawl só são usados se você salvar a
+          chave aqui e marcar a autorização explícita na aba de descoberta. As chaves ficam criptografadas no
+          backend e nenhuma cobrança é feita sem autorização.
+        </p>
+        {(['serper', 'firecrawl'] as const).map((provider) => {
+          const isConnected = Boolean(status.data?.some((c) => c.provider === provider));
+          return (
+            <div key={provider} className="flex flex-wrap items-center gap-2 border-b py-2 text-sm">
+              <span className="w-24 font-medium capitalize">{provider}</span>
+              <span className="text-xs text-muted-foreground">
+                {isConnected ? 'Conectado' : 'Não conectado'}
+              </span>
+              <Input
+                type="password"
+                className="max-w-xs text-xs"
+                aria-label={`Chave ${provider}`}
+                placeholder="Cole sua chave de API"
+                value={optionalKeys[provider] || ''}
+                onChange={(e) =>
+                  setOptionalKeys((prev) => ({ ...prev, [provider]: e.target.value }))
+                }
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !tenantId || !optionalKeys[provider]?.trim()}
+                onClick={() => void saveOptional(provider)}
+              >
+                Salvar
+              </Button>
+              {isConnected && (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void removeOptional(provider)}>
+                  Remover
+                </Button>
+              )}
+            </div>
+          );
+        })}
       </section>
 
       <section className="space-y-3 border-t pt-6">

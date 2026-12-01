@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import {
   Sparkles,
   X,
@@ -15,18 +16,18 @@ import {
   Square,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useApp, type Stage } from "@/lib/store";
+import { useApp, type Stage, type Lead } from "@/lib/store";
 import { useVoice } from "@/components/alliar/Voice";
 import { useAuth } from "@/lib/auth";
 import { brl } from "@/lib/pix";
 import { loadUserApiKeys, type UserApiKeys } from "@/lib/api-keys";
-import { useServerFn } from "@tanstack/react-start";
 import { aiAssist } from "@/lib/ai.functions";
 import { useAiConfig } from "@/hooks/useAiConfig";
 import {
   analyzeForgottenOpportunities,
   analyzeLeadContext,
 } from "@/lib/radar-intelligence";
+import { researchCompany } from "@/lib/b2b-ai.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -42,12 +43,35 @@ interface PendingCrmAction {
   cancelled?: boolean;
 }
 
+/** Intenção do usuário de pesquisar dados reais de uma empresa no B2B. */
+const RESEARCH_INTENT_RE = /pesquis|enriquec|complet|preencher|preenchimento|atualizar dados|buscar dados|dados (desta|da empresa|deste)|informacoes? da empresa|verificar dados|quero saber sobre|info\.?\s*da empresa/i;
+/** Intenções comerciais/operacionais que não são pesquisa de empresa. */
+const SALES_INTENT_RE = /mensagem|whatsapp|fechar|obje|roteiro|texto|funil|criar |abordagem|lead /i;
+
+interface ResearchField {
+  key: "company" | "cnpj" | "phone";
+  label: string;
+  value: string;
+  source: string;
+}
+
+interface ResearchPreview {
+  fields: ResearchField[];
+  applied: boolean;
+}
+
 interface ChatMessage {
   id: string;
   sender: "user" | "copilot";
   text: string;
   timestamp: string;
   pendingAction?: PendingCrmAction;
+  research?: ResearchPreview;
+  actionExecuted?: string;
+  suggestedAction?: {
+    type: "create_lead" | "move_stage" | "add_note";
+    payload: any;
+  };
 }
 
 const STAGE_MAP: Record<string, Stage> = {
@@ -71,12 +95,15 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
   const ai = useServerFn(aiAssist);
   const aiConfig = useAiConfig("copilot");
 
+  const runResearch = useServerFn(researchCompany);
+
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [userKeys, setUserKeys] = useState<UserApiKeys>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [researchSelections, setResearchSelections] = useState<Record<string, string[]>>({});
 
   const voice = useVoice((transcript) => {
     setInput(transcript);
@@ -90,6 +117,16 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
       void loadUserApiKeys(user.id, app.tenantId ?? "").then(setUserKeys);
     }
   }, [user?.id, app.tenantId, open]);
+
+  // Empresa selecionada no funil — contexto para pesquisas B2B com IA (dados reais)
+  const selectedLead = app.leads?.find((l) => l.id === app.selected) ?? null;
+  const researchContext = useMemo(() => {
+    const lead = selectedLead;
+    if (!lead) return null;
+    const name = (lead.company || lead.name || "").trim();
+    if (!name && !lead.cnpj) return null;
+    return { name, cnpj: lead.cnpj };
+  }, [selectedLead]);
 
   const initialWelcome = (): ChatMessage => ({
     id: "welcome-1",
@@ -457,6 +494,76 @@ ${crmContextSummary}`;
         return;
       }
 
+      // 2. Pesquisa B2B com IA sobre a empresa selecionada (dados REAIS via pipeline)
+      const wantsResearch =
+        RESEARCH_INTENT_RE.test(textToSend.toLowerCase()) && !SALES_INTENT_RE.test(textToSend.toLowerCase());
+      if (wantsResearch) {
+        const ctx = researchContext;
+        if (ctx) {
+          setLoading(true);
+          try {
+            const res = await runResearch({
+              data: { tenantId: app.tenantId ?? "", company: { name: ctx.name, cnpj: ctx.cnpj }, question: textToSend },
+            });
+            const answer = res.answer ?? null;
+            const error = res.error ?? null;
+            const found = res.findings as {
+              companyName?: unknown;
+              cnpj?: unknown;
+              phones?: unknown;
+              site?: unknown;
+              email?: unknown;
+            };
+            const fields: ResearchField[] = [];
+            const researchDate = new Date().toLocaleDateString("pt-BR");
+            const addField = (key: ResearchField["key"], label: string, value: unknown, source: string) => {
+              if (typeof value !== "string" || !value.trim()) return;
+              if (fields.some((f) => f.key === key)) return;
+              fields.push({ key, label, value: value.trim(), source: `${source} · consulta em ${researchDate}` });
+            };
+            addField("company", "Empresa/razão social", found?.companyName, "Dados públicos coletados (site/Receita)");
+            addField("cnpj", "CNPJ", found?.cnpj, "Receita Federal / site oficial");
+            const phones = Array.isArray(found?.phones) ? found.phones : [];
+            addField("phone", "Telefone", phones[0], "Fontes públicas coletadas (não verificado)");
+            const messageId = `reply-${Date.now()}`;
+            const timestamp = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+            const text = error
+              ? `⚠️ A pesquisa de dados da empresa encontrou dificuldades.\n\n${error}\n\nTente novamente em instantes ou verifique os dados cadastrais da empresa.`
+              : answer ?? "Não foi possível concluir a pesquisa agora. Tente novamente em instantes.";
+            const baseMessage: ChatMessage = { id: messageId, sender: "copilot", text, timestamp };
+            const message: ChatMessage = error ? baseMessage : { ...baseMessage, research: { fields, applied: false } };
+            setResearchSelections((prev) => ({ ...prev, [messageId]: fields.map((f) => f.key) }));
+            setMessages((prev) => [...prev, message]);
+            return;
+          } catch {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `err-${Date.now()}`,
+                sender: "copilot",
+                text: "Desculpe, tive uma instabilidade momentânea ao pesquisar a empresa. Pode tentar novamente em instantes?",
+                timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+              },
+            ]);
+            return;
+          } finally {
+            setLoading(false);
+          }
+        }
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `reply-${Date.now()}`,
+            sender: "copilot",
+            text: 'Para pesquisar os dados reais de uma empresa com o Copiloto, selecione uma empresa no funil (ou me informe nome/CNPJ) e depois pergunte, por exemplo: *"Pesquise os dados desta empresa"*.',
+            timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+          },
+        ]);
+        return;
+      }
+
+      // 3. Chama a IA
       const reply = await generateAiResponse(textToSend);
 
       setMessages((prev) => [
@@ -489,6 +596,36 @@ ${crmContextSummary}`;
     toast.success("Mensagem copiada para a área de transferência!");
     setTimeout(() => setCopiedId(null), 2500);
   };
+
+  /** Aplica ao cadastro somente os campos que o usuário aprovou explicitamente. */
+  function applyResearchFields(messageId: string, applyAll: boolean) {
+    const message = messages.find((m) => m.id === messageId);
+    const research = message?.research;
+    if (!research) return;
+    if (!app.selected) {
+      toast.error("Selecione uma empresa no funil antes de aplicar os dados.");
+      return;
+    }
+    const selectedKeys = applyAll
+      ? research.fields.map((f) => f.key)
+      : researchSelections[messageId] ?? [];
+    const patch: Partial<Lead> = {};
+    for (const field of research.fields) {
+      if (!selectedKeys.includes(field.key)) continue;
+      if (field.key === "company") patch.company = field.value;
+      else if (field.key === "cnpj") patch.cnpj = field.value;
+      else if (field.key === "phone") patch.phone = field.value;
+    }
+    if (!Object.keys(patch).length) {
+      toast.info("Selecione ao menos um campo para aplicar.");
+      return;
+    }
+    void app.updateLead(app.selected, patch);
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId && m.research ? { ...m, research: { ...m.research, applied: true } } : m)),
+    );
+    toast.success(`${Object.keys(patch).length} campo(s) aprovado(s) e aplicado(s) ao cadastro.`);
+  }
 
   return (
     <>
@@ -615,6 +752,60 @@ ${crmContextSummary}`;
                           </div>
                         )}
 
+                        {m.research && (
+                          <div className="mt-2 border-t border-border/40 pt-2 space-y-1.5">
+                            <p className="font-semibold">Dados encontrados — revise antes de aplicar</p>
+                            {m.research.fields.length === 0 && (
+                              <p className="text-[10px] text-muted-foreground">Nenhum campo preenchível foi localizado em fontes públicas.</p>
+                            )}
+                            {m.research.fields.map((field) => {
+                              const selected = (researchSelections[m.id] ?? m.research!.fields.map((f) => f.key)).includes(field.key);
+                              return (
+                                <label key={field.key} className="flex items-start gap-1.5 leading-snug">
+                                  <input
+                                    type="checkbox"
+                                    className="mt-0.5"
+                                    checked={selected}
+                                    disabled={m.research!.applied}
+                                    onChange={(e) =>
+                                      setResearchSelections((prev) => {
+                                        const current = prev[m.id] ?? m.research!.fields.map((f) => f.key);
+                                        return {
+                                          ...prev,
+                                          [m.id]: e.target.checked ? [...new Set([...current, field.key])] : current.filter((k) => k !== field.key),
+                                        };
+                                      })
+                                    }
+                                  />
+                                  <span className="min-w-0 break-words">
+                                    <b>{field.label}:</b> {field.value}
+                                    <span className="block text-[9px] text-muted-foreground">Fonte: {field.source}</span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                            {!m.research.applied && m.research.fields.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                <button
+                                  className="rounded-full border border-primary/40 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/10"
+                                  onClick={() => applyResearchFields(m.id, false)}
+                                >
+                                  Aplicar selecionados
+                                </button>
+                                <button
+                                  className="rounded-full border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground hover:text-foreground"
+                                  onClick={() => applyResearchFields(m.id, true)}
+                                >
+                                  Aplicar todos
+                                </button>
+                              </div>
+                            )}
+                            {m.research.applied && <p className="text-[10px] font-semibold text-emerald-600">✅ Campos aprovados aplicados ao cadastro.</p>}
+                            <p className="text-[9px] text-muted-foreground">Nada é alterado sem sua aprovação. Dados não verificados não são apresentados como confirmados.</p>
+                          </div>
+                        )}
+
+                        {/* Botão de cópia caso a mensagem pareça um template de WhatsApp */}
                         {isCopilot && (m.text.includes("---") || m.text.includes("Olá")) && (
                           <div className="mt-2 pt-2 border-t border-border/40 flex justify-end">
                             <button

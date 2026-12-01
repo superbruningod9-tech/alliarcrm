@@ -14,6 +14,8 @@ export type SourceName =
   | "brave_search"
   | "hunter"
   | "apollo"
+  | "serper"
+  | "firecrawl"
   | "manual";
 
 export type EmailVerificationStatus = "publicado" | "encontrado" | "verificado" | "nao_verificado";
@@ -143,6 +145,12 @@ export interface SiteDiagnosis {
   responseTimeMs?: number;
   status?: number;
   error?: string;
+  /** Deep crawl: contagem de páginas visitadas / URLs tentadas / links internos encontrados */
+  pagesVisited?: number;
+  urlsVisited?: string[];
+  internalLinksFound?: number;
+  sitemapFound?: boolean;
+  visitedPaths?: string[];
 }
 
 export interface ContactChannels {

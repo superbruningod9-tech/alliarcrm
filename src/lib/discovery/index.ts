@@ -12,10 +12,24 @@ export * from "./lookup";
 export * from "./cnpj-discovery";
 export * from "./enrichment";
 export * from "./smart-update";
-export { extractFromHtml, isSafePublicUrl, KEY_PATHS, crawlSite } from "./crawler";
+export {
+  extractFromHtml,
+  isSafePublicUrl,
+  KEY_PATHS,
+  crawlSite,
+  crawlSiteDeep,
+  isOfficialSiteCandidate,
+  type DeepCrawlOptions,
+  type DeepCrawlResult,
+} from "./crawler";
 export * from "./source-registry";
 export * from "./open-cnpj";
 export * from "./cep";
 export * from "./ibge";
 export { searchGeoapify, searchBrave, searchHunterDomain } from "./gated-sources";
-export type { GeoapifyPlace, BraveSearchResult, HunterEmail, HunterDomainResult } from "./gated-sources";
+export type {
+  GeoapifyPlace,
+  BraveSearchResult,
+  HunterEmail,
+  HunterDomainResult,
+} from "./gated-sources";

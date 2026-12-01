@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import {
@@ -16,14 +17,23 @@ import { Badge } from "@/components/ui/badge";
 import { AreaMap, type AreaShape, type DrawMode } from "@/components/alliar/AreaMap";
 import {
   discoverArea,
+  discoverMultiArea,
   discoverBulk,
   saveDiscoveredLeads,
-  enrichLeadSingle,
   enrichDiscoveredLeadsBatch,
   updateDiscoveredSearch,
   refreshSingleBusiness,
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
+import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
+import { suggestB2BSearchTerms, interpretB2BSearchIntent } from "@/lib/b2b-ai.functions";
+import { searchCnae, findCnaeByCode } from "@/lib/discovery/cnae-catalog";
+import { parseSmartCsv, parseSmartFile, applyMapping, validateImportedRow, CANONICAL_LABELS, type CanonicalField } from "@/lib/discovery/smart-import";
+import { exportLeadsCsv } from "@/lib/discovery/export-leads";
+import { buildComparison } from "@/lib/discovery/lead-comparison";
+import { buildHeatGrid } from "@/lib/discovery/heat-map";
+import { saveSearch, listSavedSearches, deleteSavedSearch } from "@/lib/discovery/saved-searches";
+import { getAnnotation, setAnnotation, addTag, removeTag, SUGGESTED_TAGS } from "@/lib/discovery/tags";
 import { sortLeads, type SortMode } from "@/lib/discovery/scoring";
 import type { Cell } from "@/lib/discovery/quadtree";
 import type { MasterLead, UpdateReport, LeadUpdateStatus } from "@/lib/discovery/types";
@@ -45,7 +55,17 @@ export function DiscoveryPage() {
   const app = useApp();
   const [tab, setTab] = useState<Tab>("map");
   const [state, setState] = useState("RS");
-const [city, setCity] = useState("Porto Alegre");
+  const [city, setCity] = useState("Porto Alegre");
+  const [multiCityMode, setMultiCityMode] = useState(false);
+  const [multiCities, setMultiCities] = useState<string[]>([]);
+  const [multiCityInput, setMultiCityInput] = useState("");
+  const [cnaeQuery, setCnaeQuery] = useState("");
+  const [selectedCnaes, setSelectedCnaes] = useState<string[]>([]);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareKeys, setCompareKeys] = useState<Set<string>>(new Set());
+  const [showHeatMap, setShowHeatMap] = useState(false);
+  const [importPreview, setImportPreview] = useState<any>(null);
+  const [importMapping, setImportMapping] = useState<Record<string, string>>({});
   const [radiusKm, setRadiusKm] = useState(15);
   const [mode, setMode] = useState<DrawMode>("circle");
   const [shape, setShape] = useState<AreaShape>({ type: "circle", center: CITIES["Porto Alegre"]!, radiusKm: 15 });
@@ -58,7 +78,7 @@ const [city, setCity] = useState("Porto Alegre");
   const [enrichProgress, setEnrichProgress] = useState("");
   const [enrichStats, setEnrichStats] = useState<{ cnpjs: number; whatsapps: number; sites: number } | null>(null);
   const [updatingSearch, setUpdatingSearch] = useState(false);
-  const [enrichingKeys, setEnrichingKeys] = useState<Set<string>>(new Set());
+  const [refreshingLeadKey, setRefreshingLeadKey] = useState<string | null>(null);
   const [updateReport, setUpdateReport] = useState<UpdateReport | null>(null);
   const [lastUpdatedDate, setLastUpdatedDate] = useState<string | null>(null);
   const [updateFilter, setUpdateFilter] = useState<
@@ -72,6 +92,7 @@ const [city, setCity] = useState("Porto Alegre");
   const [enterpriseFilter, setEnterpriseFilter] = useState<
     "todas" | "redes" | "independentes" | "matrizes" | "filiais" | "grandes" | "pmes"
   >("todas");
+  const [contactFilter, setContactFilter] = useState<"todos" | "com_whatsapp" | "com_email" | "com_site" | "com_cnpj" | "com_telefone" | "analisadas" | "melhor_qualidade">("todos");
   const [sortMode, setSortMode] = useState<SortMode>("recomendada");
   const [relatedCategories, setRelatedCategories] = useState<string[]>([]);
   const [cnaes, setCnaes] = useState<string[]>([]);
@@ -92,11 +113,34 @@ const [city, setCity] = useState("Porto Alegre");
       osm: number;
       web: number;
       receita: number;
+      serper?: number;
+      firecrawl?: number;
     };
     hasGoogleKey?: boolean;
+    paidUsed?: boolean;
   } | null>(null);
 
-  const storageKey = `alliar:discovery:${app.tenantId || "default"}:${app.currentUserId || "anon"}`;
+  // Evolução B2B: expansão progressiva + assistência de IA
+  const suggestTermsFn = useServerFn(suggestB2BSearchTerms);
+  const interpretIntentFn = useServerFn(interpretB2BSearchIntent);
+  const [progressive, setProgressive] = useState(false);
+  const progressiveCancelRef = useRef(false);
+  const [progressLog, setProgressLog] = useState<
+    { radiusKm: number; newLeads: number; duplicates: number; raw: number; cells: number; hasMore: boolean }[]
+  >([]);
+  const [aiBusy, setAiBusy] = useState<"" | "terms" | "intent">("");
+  const [aiTerms, setAiTerms] = useState<string[]>([]);
+  const [customTerm, setCustomTerm] = useState("");
+  const [intentText, setIntentText] = useState("");
+  const [intentPreview, setIntentPreview] = useState<{
+    niches: string[]; terms: string[]; city: string | null; state: string | null;
+    radiusKm: number | null; contactPriority: string[]; qualityMin: number | null; notes: string;
+  } | null>(null);
+  const [mapProvider, setMapProvider] = useState<"osm" | "carto">("osm");
+  const [selectedMapLeadKey, setSelectedMapLeadKey] = useState<string | null>(null);
+  const [allowPaid, setAllowPaid] = useState(false);
+
+  const storageKey = `alliar:discovery:${app.tenantId || "default"}:${(app as any).currentUserId || "anon"}`;
   const hydratedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -229,11 +273,20 @@ const [city, setCity] = useState("Porto Alegre");
       filtered = filtered.filter((l) => l.conflicts && Object.keys(l.conflicts).length > 0);
     }
 
+    if (contactFilter === "com_whatsapp") filtered = filtered.filter((l) => (l.phones ?? []).some((p) => p.whatsappLikely));
+    else if (contactFilter === "com_email") filtered = filtered.filter((l) => (l.emails ?? []).length > 0 || !!l.fiscal?.email);
+    else if (contactFilter === "com_site") filtered = filtered.filter((l) => !!l.website);
+    else if (contactFilter === "com_cnpj") filtered = filtered.filter((l) => !!l.cnpj || !!l.fiscal?.cnpj);
+    else if (contactFilter === "com_telefone") filtered = filtered.filter((l) => (l.phones ?? []).length > 0);
+    else if (contactFilter === "analisadas") filtered = filtered.filter((l) => Boolean(l.siteDiagnosis?.hasSite));
+    else if (contactFilter === "melhor_qualidade") filtered = [...filtered].sort((a, b) => (b.completeness?.overallScore ?? 0) - (a.completeness?.overallScore ?? 0));
+
+    if (contactFilter === "melhor_qualidade") return filtered;
     return sortLeads(filtered, sortMode);
-  }, [leads, enterpriseFilter, updateFilter, sortMode]);
+  }, [leads, enterpriseFilter, updateFilter, sortMode, contactFilter]);
 
   async function runArea(isContinue = false) {
-    if (!niche.trim()) return toast.error("Informe um nicho ou segmento");
+    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
     const area = shape ?? { type: "circle" as const, center: findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state), radiusKm };
 
     if (isContinue) {
@@ -246,11 +299,13 @@ const [city, setCity] = useState("Porto Alegre");
     try {
       const r = await discoverArea({
         data: {
-          niches: niche.split(",").map((s) => s.trim()).filter(Boolean),
+          niches: [...new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])].filter(Boolean).slice(0, 5),
+          extraTerms: aiTerms.slice(0, 40),
           expand,
           area: area as never,
           enrich: false,
           city,
+          allowPaid,
           cursor: isContinue && cursor ? {
             pendingCells: cursor.pendingCells,
             completedCellIds: cursor.completedCellIds,
@@ -301,8 +356,154 @@ const [city, setCity] = useState("Porto Alegre");
     }
   }
 
+  /** Expansão geográfica progressiva: laços de raio com deduplicação e limites configurados. */
+  async function runProgressiveExpansion() {
+    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
+    const center = shape?.type === "circle" ? shape.center : CITIES[city]!;
+    const baseNiches = Array.from(new Set([...niche.split(",").map((s) => s.trim()).filter(Boolean), ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c)])).filter(Boolean).slice(0, 5);
+    const extraTerms = Array.from(new Set([...(aiTerms.length ? aiTerms : terms), ...baseNiches])).filter(Boolean).slice(0, 40);
+    const startRadius = shape?.type === "circle" ? shape.radiusKm : radiusKm;
+    const radii = EXPANSION_SEQUENCE.filter((r) => r > Math.min(startRadius, 50));
+    if (!radii.length) { toast.info("A área atual já cobre a expansão máxima configurada (50 km)."); return; }
+
+    progressiveCancelRef.current = false;
+    setProgressive(true);
+    setProgressLog([]);
+    const seen = new Set(leads.map((l) => l.key));
+    let nextCursor = cursor;
+    let emptyPasses = 0;
+
+    try {
+      for (const radiusKmStep of radii) {
+        if (progressiveCancelRef.current) break;
+        setProgressLog((p) => [...p, { radiusKm: radiusKmStep, newLeads: 0, duplicates: 0, raw: 0, cells: 0, hasMore: false }]);
+        const r = await discoverArea({
+          data: {
+            niches: baseNiches,
+            extraTerms,
+            expand,
+            area: { type: "circle" as const, center, radiusKm: radiusKmStep } as never,
+            enrich: false,
+            city,
+            allowPaid,
+            cursor: nextCursor ? { pendingCells: nextCursor.pendingCells, completedCellIds: nextCursor.completedCellIds } : undefined,
+          },
+        });
+
+        let added = 0;
+        let duplicates = 0;
+        const fresh: MasterLead[] = [];
+        for (const l of (r.leads ?? []) as MasterLead[]) {
+          if (seen.has(l.key)) { duplicates++; continue; }
+          seen.add(l.key);
+          fresh.push(l);
+          added++;
+        }
+        if (fresh.length) setLeads((prev) => [...prev, ...fresh]);
+        nextCursor = r.cursor || null;
+        setCursor(nextCursor);
+        setSearchStats(r.stats);
+        emptyPasses = added === 0 ? emptyPasses + 1 : 0;
+        setProgressLog((p) => {
+          const copy = [...p];
+          const last = copy[copy.length - 1];
+          if (last) copy[copy.length - 1] = { ...last, newLeads: added, duplicates, raw: r.stats?.raw ?? 0, cells: r.stats?.cells ?? 0, hasMore: Boolean(r.cursor?.hasMore) };
+          return copy;
+        });
+        if (emptyPasses >= 2) break;
+      }
+      toast.success(`Expansão progressiva concluída. ${seen.size - leads.length} empresa(s) nova(s) adicionada(s).`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha na expansão progressiva da pesquisa.");
+    } finally {
+      setProgressive(false);
+      progressiveCancelRef.current = false;
+    }
+  }
+
+  async function runAiTermSuggestions() {
+    if (!niche.trim()) { toast.error("Informe um nicho antes de pedir sugestões"); return; }
+    setAiBusy("terms");
+    try {
+      const res = await suggestTermsFn({ data: { niche: niche.trim(), city, terms } });
+      if (res.error) { toast.error(res.error); return; }
+      setAiTerms(res.terms.filter((t) => !terms.includes(t)));
+      toast.success(`${res.terms.length} termo(s) sugeridos pela IA. Revise antes de usar.`);
+    } catch {
+      toast.error("Não foi possível sugerir termos agora.");
+    } finally {
+      setAiBusy("");
+    }
+  }
+
+  async function runIntentInterpretation() {
+    if (intentText.trim().length < 5) { toast.error("Descreva o que você procura para a IA interpretar"); return; }
+    setAiBusy("intent");
+    try {
+      const res = await interpretIntentFn({ data: { text: intentText.trim(), city } });
+      if (res.error) { toast.error(res.error); return; }
+      setIntentPreview({
+        niches: res.niches, terms: res.terms, city: res.city, state: res.state,
+        radiusKm: res.radiusKm, contactPriority: res.contactPriority, qualityMin: res.qualityMin, notes: res.notes,
+      });
+    } catch {
+      toast.error("Não foi possível interpretar a solicitação agora.");
+    } finally {
+      setAiBusy("");
+    }
+  }
+
+  function applyIntentPreview() {
+    if (!intentPreview) return;
+    if (intentPreview.niches.length) setNiche(intentPreview.niches.join(", "));
+    if (intentPreview.city && CITIES[intentPreview.city]) {
+      setCity(intentPreview.city);
+      setShape({ type: "circle", center: CITIES[intentPreview.city]!, radiusKm: intentPreview.radiusKm ?? radiusKm });
+    } else if (intentPreview.radiusKm) {
+      const currentCenter = shape?.type === "circle" ? shape.center : CITIES[city]!;
+      setShape({ type: "circle", center: currentCenter, radiusKm: intentPreview.radiusKm });
+      setRadiusKm(intentPreview.radiusKm);
+    }
+    if (intentPreview.state) setState(intentPreview.state);
+    if (intentPreview.terms.length) setAiTerms(intentPreview.terms);
+    setIntentPreview(null);
+    toast.success("Filtros interpretados aplicados. Revise antes de pesquisar.");
+  }
+
+  const mapLeads = useMemo(() => displayedLeads.filter((l) => l.lat != null && l.lng != null), [displayedLeads]);
+  const selectedMapIndex = mapLeads.findIndex((l) => l.key === selectedMapLeadKey);
+  const selectedMapLead = selectedMapIndex >= 0 ? mapLeads[selectedMapIndex]! : null;
+
+  async function runMultiCity() {
+    if (!multiCities.length) { toast.error("Adicione ao menos uma cidade"); return; }
+    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await discoverMultiArea({
+        data: {
+          cities: multiCities,
+          state,
+          niches: niche.split(",").map((s) => s.trim()).filter(Boolean),
+          expand,
+          enrich: false,
+        },
+      });
+      setLeads(r.leads);
+      setSel(new Set());
+      const summary = r.perCity.map((c) => `${c.city}: ${c.count}`).join(" · ");
+      setNote(`${r.totalUnique} empresa(s) consolidadas. ${summary}`);
+      toast.success(`${r.totalUnique} empresa(s) em ${multiCities.length} cidade(s).`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Falha na pesquisa multi-cidade.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function runBulk() {
-    if (!bulk.trim()) return toast.error("Cole ao menos uma linha");
+    if (!bulk.trim()) { toast.error("Cole ao menos uma linha"); return; }
     setBusy(true);
     setNote(null);
     try {
@@ -339,6 +540,11 @@ const [city, setCity] = useState("Porto Alegre");
         },
       });
 
+      if (res.error) {
+        toast.error("Falha ao executar o enriquecimento em lote.");
+        return;
+      }
+
       if (res.leads && res.leads.length > 0) {
         const enrichedMap = new Map<string, MasterLead>();
         for (const el of res.leads as MasterLead[]) {
@@ -371,84 +577,9 @@ const [city, setCity] = useState("Porto Alegre");
     }
   }
 
-  /** Reenriquece sob demanda um único lead da lista */
-  async function runSingleLeadEnrich(lead: MasterLead) {
-    if (enrichingKeys.has(lead.key)) return;
-    setEnrichingKeys((prev) => new Set(prev).add(lead.key));
-    toast.info(`Atualizando ficha de ${lead.name}...`);
-    try {
-      const res = await enrichLeadSingle({
-        data: {
-          key: lead.key,
-          name: lead.name,
-          website: lead.website || undefined,
-          cnpj: lead.cnpj || undefined,
-          city: lead.city || city || undefined,
-          state: lead.state || undefined,
-          address: lead.address || undefined,
-          cep: lead.cep || undefined,
-          forceRefresh: true,
-          lead: lead as any,
-        },
-      });
-
-      if (res?.error) {
-        toast.warning(`Aviso para ${lead.name}: ${res.error}`);
-      }
-
-      if (res?.lead) {
-        const updated = res.lead as MasterLead;
-        setLeads((prev) =>
-          prev.map((l) => {
-            if (l.key !== lead.key) return l;
-            return {
-              ...l,
-              ...updated,
-              categories: updated.categories?.length ? updated.categories : (l.categories || []),
-              category: updated.category || l.category || updated.categories?.[0] || l.categories?.[0] || "Comércio/Serviço",
-              phones: updated.phones?.length ? updated.phones : (l.phones || []),
-              emails: updated.emails?.length ? updated.emails : (l.emails || []),
-              socials: { ...(l.socials || {}), ...(updated.socials || {}) },
-              displayName: l.displayName || updated.displayName || l.name,
-              brandName: updated.brandName || l.brandName,
-              unitName: updated.unitName || l.unitName,
-              lat: updated.lat ?? l.lat,
-              lng: updated.lng ?? l.lng,
-              rating: updated.rating ?? l.rating,
-              reviewsCount: updated.reviewsCount ?? l.reviewsCount,
-              photosCount: updated.photosCount ?? l.photosCount,
-              relevanceScore: updated.relevanceScore ?? l.relevanceScore ?? 80,
-              commercialScore: updated.commercialScore ?? l.commercialScore ?? 75,
-              relevanceReasons: updated.relevanceReasons || l.relevanceReasons || [],
-              serviceOpportunities: updated.serviceOpportunities || l.serviceOpportunities || [],
-              commercialReasons: updated.commercialReasons || l.commercialReasons || [],
-              completeness: updated.completeness || l.completeness,
-              qualityStatus: updated.qualityStatus || l.qualityStatus,
-              lastEnrichedAt: new Date().toISOString(),
-              lastVerifiedAt: new Date().toISOString(),
-              updateStatus: "atualizada" as const,
-            };
-          })
-        );
-        if (!res.error) {
-          toast.success(`Ficha de ${lead.name} atualizada com dados mais recentes!`);
-        }
-      }
-    } catch (err) {
-      console.error("[runSingleLeadEnrich] Erro:", err);
-      toast.error(`Falha ao enriquecer ${lead.name}. A página continua operando.`);
-    } finally {
-      setEnrichingKeys((prev) => {
-        const next = new Set(prev);
-        next.delete(lead.key);
-        return next;
-      });
-    }
-  }
-
   /** Atualização Inteligente da Pesquisa (Completa ou Somente Dados) */
   async function handleUpdateSearch(updateMode: "data_only" | "full_discovery") {
-    if (!leads.length) return toast.info("Execute uma pesquisa antes de atualizar");
+    if (!leads.length) { toast.info("Execute uma pesquisa antes de atualizar"); return; }
     setUpdatingSearch(true);
     toast.info(
       updateMode === "full_discovery"
@@ -472,6 +603,11 @@ const [city, setCity] = useState("Porto Alegre");
           } : undefined,
         },
       });
+
+      if (res.error) {
+        toast.error(res.error || "Falha ao atualizar a pesquisa.");
+        return;
+      }
 
       if (res.leads) {
         setLeads(res.leads);
@@ -497,13 +633,19 @@ const [city, setCity] = useState("Porto Alegre");
     }
   }
 
-  /** Atualização individual de dados de uma única empresa */
+  /** Atualização sob demanda de uma única empresa: enriquece novamente com fontes e complementa dados faltantes */
   async function handleRefreshSingle(lead: MasterLead) {
+    setRefreshingLeadKey(lead.key);
     try {
       toast.info(`Atualizando dados cadastrais e de contato de ${lead.name}...`);
       const res = await refreshSingleBusiness({
         data: { lead: lead as any, forceRefresh: true },
       });
+
+      if (res.error) {
+        toast.error(`Não foi possível atualizar ${lead.name}. Tente novamente em instantes.`);
+        return;
+      }
 
       if (res.lead) {
         setLeads((prev) => prev.map((l) => (l.key === lead.key ? res.lead : l)));
@@ -516,6 +658,8 @@ const [city, setCity] = useState("Porto Alegre");
     } catch (err) {
       console.error(err);
       toast.error(`Não foi possível atualizar ${lead.name}.`);
+    } finally {
+      setRefreshingLeadKey(null);
     }
   }
 
@@ -603,30 +747,172 @@ const [city, setCity] = useState("Porto Alegre");
         sub="Busca síncrona real por cidade e nicho (OpenStreetMap, Nominatim, Receita Federal e Google Places)."
       />
 
-      <div className="flex gap-2">
+      {/* Mapa sempre visível para o vendedor, independentemente da aba ativa */}
+      <div className="rounded-xl border bg-card p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-primary" /> Mapa de prospecção · {mapLeads.length} empresa(s) com coordenadas</p>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span>Mapa base: OpenStreetMap (sem chave).</span>
+            <Button size="sm" variant={mapProvider === "carto" ? "default" : "outline"} onClick={() => setMapProvider((p) => (p === "carto" ? "osm" : "carto"))}
+              title="Camada visual opcional do CARTO. Se falhar, o mapa volta automaticamente ao OpenStreetMap.">
+              {mapProvider === "carto" ? "CARTO ativo (voltar ao OSM)" : "Camada visual CARTO (opcional)"}
+            </Button>
+          </div>
+        </div>
+        <AreaMap
+          center={shape?.type === "circle" ? shape.center : CITIES[city]!}
+          mode={mode}
+          shape={shape ?? { type: "circle", center: CITIES[city]!, radiusKm }}
+          onShape={(nextShape) => {
+            setShape(nextShape);
+            if (nextShape?.type === "circle") setRadiusKm(Math.round(nextShape.radiusKm * 10) / 10);
+          }}
+          markers={mapLeads.map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
+          onMarkerClick={(i) => setSelectedMapLeadKey(mapLeads[i]?.key ?? null)}
+          selectedMarker={selectedMapIndex >= 0 ? selectedMapIndex : null}
+          emptyMessage="Nenhuma empresa com coordenadas nesta área. Amplie o raio, escolha outro nicho ou use a pesquisa progressiva para encontrar mais empresas."
+          tileProvider={mapProvider}
+          onTileError={() => {
+            if (mapProvider === "carto") {
+              setMapProvider("osm");
+              toast.info("Camada visual CARTO indisponível. Voltamos automaticamente ao OpenStreetMap.");
+            }
+          }}
+          height={320}
+        />
+        {selectedMapLead && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold">{selectedMapLead.name}</p>
+              <Badge variant="secondary">Qualidade {Math.round(selectedMapLead.completeness?.overallScore ?? 0)}/100</Badge>
+            </div>
+            <p className="text-muted-foreground">{[selectedMapLead.address, selectedMapLead.city, selectedMapLead.state].filter(Boolean).join(" · ") || "Endereço não informado"}</p>
+            <div className="flex flex-wrap gap-3">
+              <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {selectedMapLead.phones?.[0]?.national || "Sem telefone"}</span>
+              <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {selectedMapLead.emails?.[0]?.value || "Sem e-mail"}</span>
+              {selectedMapLead.website && <a className="flex items-center gap-1 text-primary hover:underline" href={selectedMapLead.website} target="_blank" rel="noreferrer"><Globe className="h-3 w-3" /> Site oficial</a>}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Fonte: {(selectedMapLead.sources ?? []).join(", ") || "não informada"} · Descoberto em {selectedMapLead.lastDiscoveredAt ? new Date(selectedMapLead.lastDiscoveredAt).toLocaleDateString("pt-BR") : "data não registrada"}</p>
+          </div>
+        )}
+      </div>
+
+      <div className="flex gap-2 flex-wrap">
         {([["map", "Por área no mapa", MapPin], ["bulk", "Lista em lote", ListPlus]] as const).map(([k, label, Icon]) => (
           <Button key={k} variant={tab === k ? "default" : "outline"} size="sm" onClick={() => setTab(k)}>
             <Icon className="mr-1.5 h-4 w-4" />
             {label}
           </Button>
         ))}
+        <Button size="sm" variant={showHeatMap ? "default" : "outline"} onClick={() => setShowHeatMap((v) => !v)}>
+          <Activity className="mr-1.5 h-4 w-4" />
+          Mapa de calor
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void runProgressiveExpansion()} disabled={progressive || busy}>
+          {progressive ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Compass className="mr-1.5 h-4 w-4" />}
+          Pesquisa progressiva (até 50 km)
+        </Button>
+        {progressive && <Button size="sm" variant="destructive" onClick={() => { progressiveCancelRef.current = true; }}>Parar expansão</Button>}
+        <label className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-[11px] cursor-pointer" title="Serper e Firecrawl podem gerar cobrança por consulta. Só são usados se você tiver chave salva no backend e marcar esta opção.">
+          <input
+            type="checkbox"
+            checked={allowPaid}
+            onChange={(e) => {
+              if (e.target.checked && !window.confirm("Atenção: Serper/Firecrawl são provedores pagos e podem gerar cobrança por consulta. Deseja permitir seu uso nesta pesquisa?")) return;
+              setAllowPaid(e.target.checked);
+            }}
+          />
+          Permitir provedores pagos (cobrança)
+        </label>
       </div>
 
-      {tab === "map" ? (
-        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-          <AreaMap
-            center={shape?.type === "circle" ? shape.center : findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state)}
-            mode={mode}
-            shape={shape ?? { type: "circle", center: findCity(state, city) ? { lat: findCity(state, city)!.lat, lng: findCity(state, city)!.lng } : stateCenter(state), radiusKm }}
-            onShape={(nextShape) => {
-              setShape(nextShape);
-              if (nextShape?.type === "circle") {
-                setRadiusKm(Math.round(nextShape.radiusKm * 10) / 10);
-              }
-            }}
-            markers={leads.filter((l) => l.lat != null && l.lng != null).map((l) => ({ lat: l.lat!, lng: l.lng!, label: l.name }))}
+      {/* Assistente de IA: interpreta intenção e sugere termos do mesmo segmento */}
+      <div className="rounded-xl border bg-card p-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-primary" /> Copiloto de pesquisa B2B</p>
+          <span className="text-[10px] text-muted-foreground">Usa a IA já integrada ao CRM · sem API paga adicional</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Input
+            className="min-w-[260px] flex-1 text-xs"
+            placeholder='Ex: "clínicas de estética e dermatologia de médio porte perto do centro, com telefone e site"'
+            value={intentText}
+            onChange={(e) => setIntentText(e.target.value)}
+            maxLength={1000}
           />
+          <Button size="sm" variant="secondary" disabled={aiBusy !== ""} onClick={() => void runIntentInterpretation()}>
+            {aiBusy === "intent" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+            Interpretar com IA
+          </Button>
+        </div>
+        {intentPreview && (
+          <div className="rounded-lg border bg-muted/30 p-2.5 text-xs space-y-2">
+            <p className="font-semibold">Prévia dos filtros interpretados — revise antes de pesquisar</p>
+            <div className="flex flex-wrap gap-1">
+              {intentPreview.niches.length ? intentPreview.niches.map((n) => <Badge key={n} variant="secondary">{n}</Badge>) : <span className="text-muted-foreground">Segmento: não identificado</span>}
+              {intentPreview.city && <Badge variant="outline">Cidade: {intentPreview.city}{intentPreview.state ? ` - ${intentPreview.state}` : ""}</Badge>}
+              {intentPreview.radiusKm && <Badge variant="outline">Raio: {intentPreview.radiusKm} km</Badge>}
+              {intentPreview.qualityMin !== null && <Badge variant="outline">Qualidade mín.: {intentPreview.qualityMin}</Badge>}
+              {intentPreview.contactPriority.map((c) => <Badge key={c} variant="outline">Contato: {c}</Badge>)}
+            </div>
+            {intentPreview.terms.length > 0 && <p className="text-[11px] text-muted-foreground">Termos: {intentPreview.terms.join(", ")}</p>}
+            {intentPreview.notes && <p className="text-[11px] text-muted-foreground">{intentPreview.notes}</p>}
+            <div className="flex gap-2">
+              <Button size="sm" onClick={applyIntentPreview}>Aplicar filtros</Button>
+              <Button size="sm" variant="ghost" onClick={() => setIntentPreview(null)}>Descartar</Button>
+            </div>
+          </div>
+        )}
+      </div>
 
+      {progressLog.length > 0 && (
+        <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+          <p className="font-semibold flex items-center gap-1.5"><Compass className="h-3.5 w-3.5 text-primary" /> Progresso da expansão geográfica</p>
+          {progressLog.map((p, i) => (
+            <div key={i} className="flex flex-wrap gap-x-4 gap-y-1 rounded-md border px-2 py-1.5">
+              <span className="font-medium">{p.radiusKm} km</span>
+              <span>Novas: <b className="text-emerald-600">{p.newLeads}</b></span>
+              <span>Duplicadas: {p.duplicates}</span>
+              <span>Brutas: {p.raw}</span>
+              <span>Células: {p.cells}</span>
+              <span>Pendentes: {p.hasMore ? "sim" : "não"}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {searchStats && (
+        <div className="rounded-xl border bg-card p-2.5 text-[11px] text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+          <span>Fontes gratuitas: OSM {searchStats.sources?.osm ?? 0} · Receita {searchStats.sources?.receita ?? 0} · Site {searchStats.sources?.web ?? 0}</span>
+          {searchStats.hasGoogleKey && <span>Google Places: {searchStats.sources?.googlePlaces ?? 0}</span>}
+          {searchStats.paidUsed && <span className="text-amber-600">Pagas: Serper {searchStats.sources?.serper ?? 0} · Firecrawl {searchStats.sources?.firecrawl ?? 0}</span>}
+          <span>Duplicadas ignoradas: {searchStats.duplicatesIgnored ?? 0}</span>
+        </div>
+      )}
+
+      {showHeatMap && leads.length > 0 && (
+        <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+          <p className="font-semibold">Densidade empresarial ({leads.filter((l) => l.lat != null).length} com coordenadas)</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {buildHeatGrid(leads.filter((l) => l.lat != null && l.lng != null).map((l) => ({ lat: l.lat!, lng: l.lng!, weight: 1 }))).cells
+              .sort((a, b) => b.count - a.count)
+              .slice(0, 8)
+              .map((c, i) => (
+                <div key={i} className="rounded-lg border p-2">
+                  <div className="text-[10px] text-muted-foreground">Região {i + 1}</div>
+                  <div className="font-bold">{c.count} empresas</div>
+                  <div className="h-1.5 rounded-full bg-muted mt-1 overflow-hidden">
+                    <div className="h-full bg-primary" style={{ width: `${Math.round(c.intensity * 100)}%` }} />
+                  </div>
+                </div>
+              ))}
+          </div>
+          <p className="text-[10px] text-muted-foreground">Intensidade relativa à região mais densa. Use os filtros para refinar por nicho/categoria.</p>
+        </div>
+      )}
+
+      {tab === "map" ? (
+        <div>
           <div className="space-y-3.5 bg-card p-4 rounded-xl border">
             <label className="block text-xs font-semibold text-foreground">
               Estado (UF)
@@ -669,6 +955,50 @@ const [city, setCity] = useState("Porto Alegre");
                 ))}
               </select>
             </label>
+
+            <div className="space-y-1.5 pt-1">
+              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <input type="checkbox" checked={multiCityMode} onChange={(e) => setMultiCityMode(e.target.checked)} />
+                <span>Pesquisa multi-cidade</span>
+              </label>
+              {multiCityMode && (
+                <div className="space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <Input
+                      className="text-xs"
+                      placeholder="Adicionar cidade (ex: Curitiba)"
+                      value={multiCityInput}
+                      onChange={(e) => setMultiCityInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && multiCityInput.trim()) {
+                          e.preventDefault();
+                          if (!multiCities.includes(multiCityInput.trim())) setMultiCities((p) => [...p, multiCityInput.trim()]);
+                          setMultiCityInput("");
+                        }
+                      }}
+                    />
+                    <Button size="sm" type="button" onClick={() => {
+                      if (multiCityInput.trim() && !multiCities.includes(multiCityInput.trim())) {
+                        setMultiCities((p) => [...p, multiCityInput.trim()]);
+                        setMultiCityInput("");
+                      }
+                    }}>+</Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {multiCities.map((c) => (
+                      <span key={c} className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1">
+                        {c}
+                        <button type="button" onClick={() => setMultiCities((p) => p.filter((x) => x !== c))} className="hover:text-destructive">×</button>
+                      </span>
+                    ))}
+                  </div>
+                  <Button className="w-full h-9 font-bold text-xs" onClick={runMultiCity} disabled={busy || !multiCities.length}>
+                    {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Radar className="mr-2 h-3.5 w-3.5" />}
+                    Buscar em {multiCities.length} cidade(s)
+                  </Button>
+                </div>
+              )}
+            </div>
 
             <label className="block text-xs font-semibold text-foreground">
               Raio de busca (ao redor do centro)
@@ -713,10 +1043,92 @@ const [city, setCity] = useState("Porto Alegre");
               />
             </label>
 
-            <label className="flex items-center gap-2 text-xs cursor-pointer">
-              <input type="checkbox" checked={expand} onChange={(e) => setExpand(e.target.checked)} />
-              <span>Expandir sinônimos e palavras-chave automaticamente</span>
+            <div className="space-y-1.5">
+              <Button size="sm" variant="outline" disabled={aiBusy !== ""} onClick={() => void runAiTermSuggestions()}>
+                {aiBusy === "terms" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5 text-primary" />}
+                Sugerir termos com IA
+              </Button>
+              {aiTerms.length > 0 && (
+                <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold">{aiTerms.length} termos similares sugeridos (usados na busca)</p>
+                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[10px]" onClick={() => setAiTerms([])}>Limpar</Button>
+                  </div>
+                  <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
+                    {aiTerms.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary font-medium flex items-center gap-1"
+                        title="Remover termo sugerido"
+                        onClick={() => setAiTerms((p) => p.filter((x) => x !== t))}
+                      >
+                        {t} <span className="hover:text-destructive">×</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Input
+                      className="h-7 text-[11px]"
+                      placeholder="Adicionar termo manualmente"
+                      value={customTerm}
+                      onChange={(e) => setCustomTerm(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && customTerm.trim()) {
+                          e.preventDefault();
+                          setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
+                          setCustomTerm("");
+                        }
+                      }}
+                    />
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-[10px]" onClick={() => {
+                      if (!customTerm.trim()) return;
+                      setAiTerms((p) => [...new Set([...p, customTerm.trim()])].slice(0, 40));
+                      setCustomTerm("");
+                    }}>Adicionar</Button>
+                  </div>
+                </div>
+              )}
+              <p className="text-[10px] text-muted-foreground">A IA gera até 30 variações do mesmo segmento. Remova as irrelevantes e adicione termos próprios; todos entram automaticamente na próxima busca.</p>
+            </div>
+
+            <label className="block text-xs font-semibold text-foreground">
+              CNAE / Atividade econômica
+              <Input
+                className="mt-1"
+                value={cnaeQuery}
+                onChange={(e) => setCnaeQuery(e.target.value)}
+                placeholder="Código ou descrição (ex: 8640-2/02, laboratório)"
+              />
+              {cnaeQuery && (
+                <div className="mt-1 max-h-32 overflow-y-auto rounded-md border bg-background text-xs">
+                  {searchCnae(cnaeQuery).map((c) => (
+                    <button
+                      key={c.code}
+                      type="button"
+                      onClick={() => {
+                        if (!selectedCnaes.includes(c.code)) setSelectedCnaes((p) => [...p, c.code]);
+                        setCnaeQuery("");
+                      }}
+                      className="block w-full px-2 py-1 text-left hover:bg-muted"
+                    >
+                      <span className="font-mono text-[10px] text-muted-foreground">{c.code}</span> {c.description}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {selectedCnaes.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {selectedCnaes.map((code) => (
+                    <span key={code} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary font-medium flex items-center gap-1">
+                      {code}
+                      <button type="button" onClick={() => setSelectedCnaes((p) => p.filter((x) => x !== code))} className="hover:text-destructive">×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </label>
+
 
             {expand && terms.length > 1 && (
               <div className="flex flex-wrap gap-1">
@@ -768,6 +1180,77 @@ const [city, setCity] = useState("Porto Alegre");
             onChange={(e) => setBulk(e.target.value)}
             placeholder={"Cole CNPJs, sites ou nomes de empresas (um por linha):\n11.222.333/0001-81\nwww.empresa.com.br\nPadaria Porto Alegre"}
           />
+          <div className="space-y-2">
+            <Input
+              type="file"
+              accept=".csv,.xlsx,.xls,text/csv"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const preview = await parseSmartFile(file);
+                  setImportPreview(preview);
+                  setImportMapping(preview.mapping);
+                  toast.success(`${preview.totalRows} linhas detectadas. Revise o mapeamento.`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Falha ao ler CSV");
+                  setImportPreview(null);
+                }
+                e.target.value = "";
+              }}
+            />
+            {importPreview && (
+              <div className="rounded-xl border bg-card p-3 text-xs space-y-2">
+                <p className="font-semibold">Mapeamento de colunas ({importPreview.totalRows} linhas)</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {importPreview.headers.map((h: string) => (
+                    <label key={h} className="flex items-center gap-1.5">
+                      <span className="truncate text-muted-foreground" title={h}>{h}</span>
+                      <select
+                        className="ml-auto rounded border bg-background px-1 py-0.5 text-xs"
+                        value={importMapping[h]}
+                        onChange={(e) => setImportMapping((p) => ({ ...p, [h]: e.target.value }))}
+                      >
+                        {Object.keys(CANONICAL_LABELS).map((f) => (
+                          <option key={f} value={f}>{CANONICAL_LABELS[f as CanonicalField]}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => {
+                    const rows = applyMapping(importPreview, importMapping as any);
+                    const valid = rows.filter((r) => validateImportedRow(r).ok);
+                    setLeads(valid.map((r, i) => ({
+                      key: `import_${i}`,
+                      name: r.name || r.company,
+                      categories: r.category ? [r.category] : [],
+                      category: r.category || "Comércio/Serviço",
+                      phones: r.phone ? [{ e164: r.phone, national: r.phone, ddd: "", type: "unknown" as const, whatsappLikely: false, sources: ["manual" as const], confirmed: false }] : [],
+                      emails: r.email ? [{ value: r.email, sources: ["manual" as const] }] : [],
+                      website: r.website,
+                      address: r.address,
+                      city: r.city,
+                      state: r.state,
+                      cep: r.cep,
+                      cnpj: r.cnpj,
+                      socials: {},
+                      sources: ["manual" as const],
+                      fieldSources: {},
+                      triggers: [],
+                      score: 50,
+                      reviews: [],
+                    })) as any);
+                    setImportPreview(null);
+                    toast.success(`${valid.length} registro(s) importado(s).`);
+                  }}>Importar</Button>
+                  <Button size="sm" variant="outline" onClick={() => setImportPreview(null)}>Cancelar</Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <Button onClick={runBulk} disabled={busy}>
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
             Processar lista de forma síncrona
@@ -1025,11 +1508,60 @@ const [city, setCity] = useState("Porto Alegre");
               Salvar ficha completa
             </Button>
 
-            <Button size="sm" variant="ghost" onClick={csv}>
+            <Button size="sm" variant="outline" onClick={() => {
+              const name = prompt("Nome da pesquisa:");
+              if (!name) return;
+              const s = saveSearch({
+                name,
+                tenantId: app.tenantId || "default",
+                createdBy: (app as any).currentUserId || "anon",
+                params: {
+                  niches: niche.split(",").map((x) => x.trim()).filter(Boolean),
+                  cities: multiCities.length ? multiCities : [city],
+                  state,
+                  radiusKm,
+                  expand,
+                  contactFilter,
+                  cnaes: selectedCnaes,
+                },
+                shared: false,
+              });
+              toast.success(`Pesquisa "${s.name}" salva.`);
+            }}>
+              Salvar pesquisa
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => exportLeadsCsv(leads as any)}>
               <Download className="mr-1.5 h-4 w-4" />
-              CSV
+              CSV completo
             </Button>
           </div>
+
+          {compareMode && compareKeys.size >= 2 && (
+            <div className="rounded-xl border bg-card p-3 text-xs space-y-2 overflow-x-auto">
+              <div className="flex items-center justify-between">
+                <p className="font-semibold">Comparação ({compareKeys.size} empresas)</p>
+                <Button size="sm" variant="ghost" onClick={() => setCompareKeys(new Set())}>Limpar</Button>
+              </div>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b">
+                    <th className="py-1 text-left">Campo</th>
+                    {leads.filter((l) => compareKeys.has(l.key)).map((l) => <th key={l.key} className="py-1 text-left">{l.name}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {buildComparison(leads.filter((l) => compareKeys.has(l.key))).map((row) => (
+                    <tr key={row.field} className="border-b">
+                      <td className="py-1 font-medium">{row.field}</td>
+                      {row.values.map((v, i) => (
+                        <td key={i} className={`py-1 ${row.highlight ? "text-primary font-semibold" : ""}`}>{v ?? "—"}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Barra de Filtros Empresariais, Situação de Atualização e Ordenação */}
           <div className="flex flex-col gap-2.5 p-3 rounded-xl border bg-card/60 shadow-2xs">
@@ -1106,7 +1638,23 @@ const [city, setCity] = useState("Porto Alegre");
               )}
             </div>
 
-            {/* Linha 2: Filtros Empresariais e Ordenação */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-xs font-semibold text-muted-foreground mr-1">Contato/dados:</span>
+              {(["todos", "com_whatsapp", "com_email", "com_site", "com_cnpj", "com_telefone", "analisadas", "melhor_qualidade"] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setContactFilter(f)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    contactFilter === f
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  {f === "todos" ? "Todos" : f === "com_whatsapp" ? "Com WhatsApp" : f === "com_email" ? "Com e-mail" : f === "com_site" ? "Com site" : f === "com_cnpj" ? "Com CNPJ" : f === "com_telefone" ? "Com telefone" : f === "analisadas" ? "Analisadas" : "Melhor qualidade"}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-semibold text-muted-foreground mr-1">Porte e estrutura:</span>
@@ -1214,7 +1762,7 @@ const [city, setCity] = useState("Porto Alegre");
 
           <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {displayedLeads.map((l) => {
-              const mainPhone = l.phones?.find((p) => p.whatsappLikely) ?? l.phones?.[0];
+              const mainPhone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
               const phoneDigits = (mainPhone?.e164 || "").replace(/\D/g, "");
               const isSelected = sel.has(l.key);
 
@@ -1239,6 +1787,23 @@ const [city, setCity] = useState("Porto Alegre");
                           })
                         }
                       />
+                      {compareMode && (
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4 rounded border-gray-300 text-amber-500"
+                          checked={compareKeys.has(l.key)}
+                          onChange={() =>
+                            setCompareKeys((s) => {
+                              const n = new Set(s);
+                              if (n.has(l.key)) n.delete(l.key);
+                              else if (n.size < 3) n.add(l.key);
+                              else toast.info("Máximo de 3 empresas para comparação.");
+                              return n;
+                            })
+                          }
+                          title="Selecionar para comparação"
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
@@ -1290,7 +1855,7 @@ const [city, setCity] = useState("Porto Alegre");
                           </div>
                         </div>
                         <p className="truncate text-xs text-muted-foreground mt-1">
-                          {l.category ?? l.categories?.[0] ?? "Comércio/Serviço"}
+                          {l.category ?? l.categories[0] ?? "Comércio/Serviço"}
                           {l.neighborhood ? ` · Bairro ${l.neighborhood}` : ""}
                           {l.city ? ` · ${l.city}` : ""}
                           {l.address && !l.neighborhood ? ` · ${l.address}` : ""}
@@ -1388,7 +1953,23 @@ const [city, setCity] = useState("Porto Alegre");
                         </div>
                       )}
 
-                      {/* E-mails Comercial vs Atendimento */}
+                      {/* Tags comerciais */}
+                      <div className="flex flex-wrap items-center gap-1 pt-1">
+                        {getAnnotation(app.tenantId || "default", l.key)?.tags?.map((t) => (
+                          <span key={t} className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary font-medium flex items-center gap-0.5">
+                            {t}
+                            <button type="button" onClick={() => removeTag(app.tenantId || "default", l.key, t)} className="hover:text-destructive">×</button>
+                          </span>
+                        ))}
+                        <select
+                          className="rounded border bg-background px-1 py-0.5 text-[10px]"
+                          value=""
+                          onChange={(e) => { if (e.target.value) addTag(app.tenantId || "default", l.key, e.target.value); }}
+                        >
+                          <option value="">+ tag</option>
+                          {SUGGESTED_TAGS.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                      </div>
                       {l.contactChannels?.commercialEmail && (
                         <div className="flex items-center gap-1.5 truncate">
                           <Mail className="h-3.5 w-3.5 text-blue-600 shrink-0" />
@@ -1407,11 +1988,11 @@ const [city, setCity] = useState("Porto Alegre");
                           </a>
                         </div>
                       )}
-                      {!l.contactChannels && l.emails?.[0] && (
+                      {!l.contactChannels && l.emails[0] && (
                         <div className="flex items-center gap-1.5 truncate">
                           <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                          <a href={`mailto:${l.emails[0]?.value}`} className="truncate hover:underline text-muted-foreground">
-                            {l.emails[0]?.value}
+                          <a href={`mailto:${l.emails[0].value}`} className="truncate hover:underline text-muted-foreground">
+                            {l.emails[0].value}
                           </a>
                         </div>
                       )}
@@ -1551,26 +2132,12 @@ const [city, setCity] = useState("Porto Alegre");
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        disabled={!!refreshingLeadKey}
                         onClick={() => handleRefreshSingle(l)}
-                        className="text-[11px] font-medium text-blue-700 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200 flex items-center gap-1 cursor-pointer bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 rounded border border-blue-200 dark:border-blue-800 transition"
-                        title="Atualizar dados desta empresa em tempo real"
+                        className={`px-3 py-1 rounded text-sm font-medium flex items-center gap-1 transition-colors ${refreshingLeadKey === l.key ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}
                       >
-                        <RefreshCw className="h-3 w-3 text-blue-600" />
-                        Atualizar dados
-                      </button>
-                      <button
-                        type="button"
-                        disabled={enrichingKeys.has(l.key)}
-                        onClick={() => runSingleLeadEnrich(l)}
-                        className="text-[11px] font-medium text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                        title="Reenriquecer dados cadastrais via BrasilAPI / IA"
-                      >
-                        {enrichingKeys.has(l.key) ? (
-                          <Loader2 className="h-3 w-3 animate-spin text-amber-500" />
-                        ) : (
-                          <Zap className="h-3 w-3 text-amber-500" />
-                        )}
-                        {enrichingKeys.has(l.key) ? "Reenriquecendo…" : "Reenriquecer"}
+                        {refreshingLeadKey === l.key ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                        Atualizar dados e Reenriquecer
                       </button>
                     </div>
                   </div>
@@ -1592,19 +2159,18 @@ const [city, setCity] = useState("Porto Alegre");
                       </div>
 
                       {/* Alerta de Divergências / Conflitos */}
-                      {l.conflicts && l.conflicts.length > 0 && (
+                      {l.conflicts && Object.keys(l.conflicts).length > 0 && (
                         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200 space-y-1.5">
                           <div className="font-bold flex items-center gap-1.5 text-amber-900 dark:text-amber-300">
                             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                             <span>Divergência detectada com dados existentes:</span>
                           </div>
                           <div className="space-y-1 text-[11px]">
-                            {l.conflicts?.map((c, i) => (
-                              <div key={i} className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]">
+                            {Object.entries(l.conflicts).map(([conflictKey, c]) => (
+                              <div key={conflictKey} className="rounded bg-background/80 p-1.5 border border-amber-300 dark:border-amber-800 text-[10.5px]">
                                 <div className="font-semibold text-foreground">Campo: {c.field}</div>
                                 <div className="text-muted-foreground">Valor mantido: <strong className="text-foreground">{String(c.currentValue)}</strong></div>
                                 <div className="text-muted-foreground">Valor novo descartado ({c.incomingSource}): <s>{String(c.incomingValue)}</s></div>
-                                {c.reason && <div className="text-amber-700 dark:text-amber-300 italic">{c.reason}</div>}
                               </div>
                             ))}
                           </div>
@@ -1612,7 +2178,7 @@ const [city, setCity] = useState("Porto Alegre");
                       )}
 
                       {/* 1. Completude em 4 seções */}
-                      {l.completeness && (
+                      {l.completeness?.sections && (
                         <div className="space-y-1.5 border-b pb-2.5">
                           <div className="font-bold flex items-center justify-between text-xs">
                             <span className="flex items-center gap-1">
@@ -1621,27 +2187,25 @@ const [city, setCity] = useState("Porto Alegre");
                             </span>
                             <span className="font-extrabold text-primary">{l.completeness.overallScore}%</span>
                           </div>
-                          {l.completeness.sections && (
-                            <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
-                              <div className="p-1 rounded bg-background border">
-                                <span className="text-muted-foreground block font-medium">Identificação:</span>
-                                <span className="font-bold capitalize">{l.completeness.sections.identification?.status} ({l.completeness.sections.identification?.score}%)</span>
-                              </div>
-                              <div className="p-1 rounded bg-background border">
-                                <span className="text-muted-foreground block font-medium">Cadastro Fiscal:</span>
-                                <span className="font-bold capitalize">{l.completeness.sections.fiscal?.status} ({l.completeness.sections.fiscal?.score}%)</span>
-                              </div>
-                              <div className="p-1 rounded bg-background border">
-                                <span className="text-muted-foreground block font-medium">Contatos:</span>
-                                <span className="font-bold capitalize">{l.completeness.sections.contact?.status} ({l.completeness.sections.contact?.score}%)</span>
-                              </div>
-                              <div className="p-1 rounded bg-background border">
-                                <span className="text-muted-foreground block font-medium">Presença Digital:</span>
-                                <span className="font-bold capitalize">{l.completeness.sections.digital?.status} ({l.completeness.sections.digital?.score}%)</span>
-                              </div>
+                          <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+                            <div className="p-1 rounded bg-background border">
+                              <span className="text-muted-foreground block font-medium">Identificação:</span>
+                              <span className="font-bold capitalize">{l.completeness.sections.identification.status} ({l.completeness.sections.identification.score}%)</span>
                             </div>
-                          )}
-                          {l.completeness.missingFields && l.completeness.missingFields.length > 0 && (
+                            <div className="p-1 rounded bg-background border">
+                              <span className="text-muted-foreground block font-medium">Cadastro Fiscal:</span>
+                              <span className="font-bold capitalize">{l.completeness.sections.fiscal.status} ({l.completeness.sections.fiscal.score}%)</span>
+                            </div>
+                            <div className="p-1 rounded bg-background border">
+                              <span className="text-muted-foreground block font-medium">Contatos:</span>
+                              <span className="font-bold capitalize">{l.completeness.sections.contact.status} ({l.completeness.sections.contact.score}%)</span>
+                            </div>
+                            <div className="p-1 rounded bg-background border">
+                              <span className="text-muted-foreground block font-medium">Presença Digital:</span>
+                              <span className="font-bold capitalize">{l.completeness.sections.digital.status} ({l.completeness.sections.digital.score}%)</span>
+                            </div>
+                          </div>
+                          {l.completeness.missingFields.length > 0 && (
                             <div className="text-[10px] text-amber-700 dark:text-amber-300 pt-0.5 leading-tight">
                               <strong>Campos não obtidos em fontes públicas:</strong> {l.completeness.missingFields.join(", ")}
                             </div>

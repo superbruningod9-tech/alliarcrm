@@ -1,5 +1,9 @@
 import { b2bCompany, normalizeDomain, requireIndividualKey, type B2BCompany } from './b2b';
-type Provider = { verify: (key: string) => Promise<void>; enrich: (key: string, domains: string[]) => Promise<B2BCompany[]> };
+
+export { B2B_SOURCE_CATALOG, getB2BSource, getB2BSourcesByKind, getDefaultB2BSources, isB2BSourceAvailable } from './b2b-sources';
+export type { B2BSourceInfo, B2BSourceKind } from './b2b-sources';
+
+export type Provider = { verify: (key: string) => Promise<void>; enrich: (key: string, domains: string[]) => Promise<B2BCompany[]> };
 async function apollo(path: string, key: string, body?: unknown) {
   const response = await fetch(`https://api.apollo.io/api/v1/${path}`, { method: body ? 'POST' : 'GET', headers: { 'X-Api-Key': requireIndividualKey(key), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(25000) });
   if (!response.ok) {

@@ -16,6 +16,17 @@ vi.mock("@/lib/discovery/crawler", () => ({
       cnpj: "19131243000197",
     },
   })),
+  crawlSiteDeep: vi.fn(async () => ({
+    diagnosis: { hasSite: true, reachable: true, https: true },
+    record: {
+      phones: ["(11) 3333-4444"],
+      emails: ["contato@empresa-crawler.com.br"],
+      whatsapp: ["(11) 99999-8888"],
+      socials: { instagram: "https://instagram.com/empresa" },
+      cnpj: "19131243000197",
+    },
+  })),
+  isOfficialSiteCandidate: vi.fn(() => true),
   extractFromHtml: vi.fn(),
   isSafePublicUrl: vi.fn(() => true),
   KEY_PATHS: [],

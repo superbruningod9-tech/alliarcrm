@@ -30,9 +30,11 @@ interface Props {
   center: LatLng; zoom?: number; mode: DrawMode; shape: AreaShape;
   onShape: (s: AreaShape) => void; markers?: { lat: number; lng: number; label?: string }[];
   height?: number; onMove?: (c: LatLng) => void;
+  onMarkerClick?: (index: number) => void; selectedMarker?: number | null;
+  emptyMessage?: string; tileProvider?: "osm" | "carto"; onTileError?: () => void;
 }
 
-export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [], height = 380, onMove }: Props) {
+export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [], height = 380, onMove, onMarkerClick, selectedMarker = null, emptyMessage, tileProvider = "osm", onTileError }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: height });
   const [view, setView] = useState({ c: center, z: zoom });
@@ -61,7 +63,11 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
     for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + size.h) / TILE); ty++) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
-      tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: `https://${["a","b","c","d"][Math.abs(tx+ty)%4]}.basemaps.cartocdn.com/rastertiles/voyager/${view.z}/${wx}/${ty}.png` });
+      const sub = ["a", "b", "c", "d"][Math.abs(tx + ty) % 4];
+      const tileUrl = tileProvider === "carto"
+        ? `https://${sub}.basemaps.cartocdn.com/light_all/${view.z}/${wx}/${ty}.png`
+        : `https://${sub}.tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
+      tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: tileUrl });
     }
 
   const onDown = (e: React.PointerEvent) => {
@@ -101,6 +107,7 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
         onWheel={(e) => setView((v) => ({ ...v, z: Math.min(18, Math.max(4, v.z + (e.deltaY < 0 ? 1 : -1))) }))}>
         {tiles.map((t) => (
           <img key={t.key} src={t.url} alt="" draggable={false} loading="lazy" referrerPolicy="strict-origin-when-cross-origin"
+            onError={() => onTileError?.()}
             className="absolute" style={{ left: t.x, top: t.y, width: TILE, height: TILE }} />
         ))}
         <svg className="absolute inset-0 pointer-events-none" width={size.w} height={size.h}>
@@ -109,9 +116,24 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
             ? <polygon points={pts.map((p) => `${p.x},${p.y}`).join(" ")} fill="rgba(99,102,241,.18)" stroke="#6366f1" strokeWidth={2} />
             : <polyline points={pts.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="#6366f1" strokeWidth={2} strokeDasharray="5 4" />)}
           {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={4} fill="#fff" stroke="#6366f1" strokeWidth={2} />)}
-          {markers.map((m, i) => { const p = toScreen(m); return <circle key={i} cx={p.x} cy={p.y} r={5} fill="#10b981" stroke="#fff" strokeWidth={1.5}><title>{m.label}</title></circle>; })}
+          {markers.map((m, i) => {
+            const p = toScreen(m);
+            const active = selectedMarker === i;
+            return (
+              <g key={i} style={{ pointerEvents: "auto", cursor: "pointer" }} onClick={() => onMarkerClick?.(i)}>
+                {active && <circle cx={p.x} cy={p.y} r={12} fill="rgba(16,185,129,.25)" stroke="#059669" strokeWidth={2} />}
+                <circle cx={p.x} cy={p.y} r={active ? 8 : 5} fill="#10b981" stroke="#fff" strokeWidth={1.5} />
+                <title>{m.label}</title>
+              </g>
+            );
+          })}
         </svg>
-        <div className="absolute bottom-1 right-1 rounded bg-background/80 px-1.5 py-0.5 text-[10px] text-muted-foreground">© OpenStreetMap © CARTO</div>
+        {emptyMessage && markers.length === 0 && (
+          <div className="absolute inset-0 flex items-center justify-center p-6 text-center pointer-events-none">
+            <div className="rounded-xl bg-background/90 border px-4 py-3 text-xs text-muted-foreground shadow-sm max-w-sm">{emptyMessage}</div>
+          </div>
+        )}
+        <div className="absolute bottom-1 right-1 rounded bg-background/80 px-1.5 py-0.5 text-[10px] text-muted-foreground">© OpenStreetMap{tileProvider === "carto" ? " © CARTO" : ""}</div>
         <div className="absolute top-2 right-2 flex flex-col gap-1">
           <button type="button" className="h-7 w-7 rounded bg-background/90 shadow text-sm" onPointerDown={(e) => e.stopPropagation()} onClick={() => setView((v) => ({ ...v, z: Math.min(18, v.z + 1) }))}>+</button>
           <button type="button" className="h-7 w-7 rounded bg-background/90 shadow text-sm" onPointerDown={(e) => e.stopPropagation()} onClick={() => setView((v) => ({ ...v, z: Math.max(4, v.z - 1) }))}>−</button>

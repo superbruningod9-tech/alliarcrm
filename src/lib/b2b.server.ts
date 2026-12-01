@@ -127,7 +127,12 @@ export async function b2bStatus(context: B2BContext, tenantId: string) {
   if (org) rows.push({ provider: 'apollo', connected_at: org.created_at, scope: 'organization' });
   return rows;
 }
-export async function connectB2B(context: B2BContext, tenantId: string, apiKey: string, scope: B2BCredentialScope = 'individual') {
+export async function connectB2B(
+  context: B2BContext,
+  tenantId: string,
+  apiKey: string,
+  scope: B2BCredentialScope = 'individual',
+) {
   await authorizeB2B(context, tenantId);
   await b2bProviders['apollo']?.verify(apiKey);
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -320,7 +325,50 @@ async function executeEnrichment(
   };
 }
 
-export async function enrichB2B(context: B2BContext, input: z.infer<typeof enrichInput>): Promise<EnrichResult> {
+/** Salva chave de provedor opcional (Serper/Firecrawl) criptografada, sem chamada paga de verificação. */
+export const optionalProviderInput = tenantInput.extend({
+  provider: z.enum(['serper', 'firecrawl']),
+  apiKey: z.string().trim().min(8).max(512),
+});
+
+export async function connectOptionalB2BProvider(
+  context: B2BContext,
+  input: z.infer<typeof optionalProviderInput>,
+) {
+  await authorizeB2B(context, input.tenantId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { error } = await supabaseAdmin.from('b2b_connections').upsert({
+    user_id: context.userId,
+    tenant_id: input.tenantId,
+    provider: input.provider,
+    key_ciphertext: encryptB2B(input.apiKey),
+    connected_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+  return { connected: true, verified: false };
+}
+
+export async function disconnectOptionalB2BProvider(
+  context: B2BContext,
+  tenantId: string,
+  provider: 'serper' | 'firecrawl',
+) {
+  await authorizeB2B(context, tenantId);
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { error } = await supabaseAdmin
+    .from('b2b_connections')
+    .delete()
+    .eq('user_id', context.userId)
+    .eq('tenant_id', tenantId)
+    .eq('provider', provider);
+  if (error) throw error;
+  return { connected: false };
+}
+
+export async function enrichB2B(
+  context: B2BContext,
+  input: z.infer<typeof enrichInput>,
+): Promise<EnrichResult> {
   await authorizeB2B(context, input.tenantId);
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const domains = uniqueDomains(input.domains);
@@ -579,8 +627,8 @@ export async function getCompanyData(cnpj?: string, domain?: string, name?: stri
 
   if (targetUrl) {
     try {
-      const { crawlSite } = await import("./discovery/crawler");
-      const { record, diagnosis } = await crawlSite(targetUrl);
+      const { crawlSiteDeep } = await import("./discovery/crawler");
+      const { record, diagnosis } = await crawlSiteDeep(targetUrl, { maxPages: 4 });
       siteDiagnosis = diagnosis;
       if (record.phones) phones.push(...record.phones);
       if (record.whatsapp?.[0]) whatsapp = record.whatsapp[0];

@@ -292,6 +292,8 @@ function ProfilePage() {
       localStorage.setItem(`alliar:profile_card:${user.id}`, JSON.stringify(fullData));
 
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-avatar"] });
+      await queryClient.invalidateQueries({ queryKey: ["crm"] });
       await app.refresh();
       toast.success("Perfil e Cartão de Visitas sincronizados com sucesso!");
     } catch (err) {

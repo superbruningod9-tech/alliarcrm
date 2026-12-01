@@ -321,3 +321,242 @@ export async function crawlSite(
     diagnosis,
   };
 }
+
+/* ==========================================================================
+ * Deep Crawl — pesquisa e exploração profunda de sites públicos
+ * - Classificação de site oficial (descarta redes sociais/wa.me/shorteners).
+ * - Sitemap XML + links internos reais.
+ * - Limites: maxPages, maxDepth, timeoutMs, maxBytes, concorrência.
+ * - Deduplicação de URLs e cache implícito por execução.
+ * ========================================================================== */
+
+export interface DeepCrawlOptions {
+  maxPages?: number;
+  includeSitemap?: boolean;
+  maxDepth?: number;
+  timeoutMs?: number;
+  maxBytes?: number;
+  concurrency?: number;
+}
+
+export interface DeepCrawlResult {
+  record: Partial<RawRecord>;
+  diagnosis: SiteDiagnosis;
+  pagesVisited: number;
+  urlsVisited: string[];
+  internalLinksFound: number;
+  sitemapFound: boolean;
+}
+
+const SOCIAL_HOST_RE = /(wa\.me|whatsapp|instagram|facebook|fb\.com|tiktok|twitter|x\.com|linkedin|youtube|pinterest|snapchat|telegram|discord|threads|reddit|medium|quora|bing|google\.com\/maps|google\.maps)/i;
+const SHORTENER_HOST_RE = /(bit\.ly|tinyurl|t\.co|goo\.gl|cutt\.ly|shrt\.co|rb\.gy|is\.g\.d|cl\.ck|short\.url|tiny\.cc|spoo\.me|bl\.ink|v\.gd|cutt\.us|shorte\.st|ez\.ly|po\.st|adpay)/i;
+
+/** Classifica se a URL aponta para um site institucional plausível (não é rede social/wa.me/shortener). */
+export function isOfficialSiteCandidate(rawWebsite: string): boolean {
+  const u = isSafePublicUrl(rawWebsite);
+  if (!u) return false;
+  const host = u.hostname.toLowerCase();
+  if (SOCIAL_HOST_RE.test(host)) return false;
+  if (SHORTENER_HOST_RE.test(host)) return false;
+  if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
+  return true;
+}
+
+function pathDepth(p: string): number {
+  return p.split("/").filter(Boolean).length;
+}
+
+/** Extrai caminhos internos (same-origin, não-mailto/tel/whatsapp/social) a partir do HTML. */
+function extractInternalPaths(html: string, base: URL, maxLinks = 30): string[] {
+  const out = new Set<string>();
+  const re = /href\s*=\s*["']([^"']+)["']/gi;
+  let m: RegExpExecArray | null;
+  let scanned = 0;
+  while ((m = re.exec(html)) && scanned < maxLinks) {
+    scanned++;
+    const href = m[1]!;
+    if (/^(mailto|tel|sms|javascript|data|irc):/i.test(href)) continue;
+    try {
+      const u = new URL(href, base);
+      if (u.origin !== base.origin) continue;
+      if (!/^https?:$/.test(u.protocol)) continue;
+      const p = u.pathname;
+      if (!p || p === "/") continue;
+      if (/\.(png|jpe?g|gif|webp|svg|ico|css|js|mjs|json|xml|pdf|zip|txt|csv|webp)$/i.test(p)) continue;
+      if (pathDepth(u.pathname) > 5) continue;
+      if (SOCIAL_HOST_RE.test(u.host)) continue;
+      const clean = (p.split("#")[0]?.split("?")[0] ?? "").replace(/\/+$/, "") || "/";
+      if (!clean.startsWith("/")) continue;
+      if (!out.has(clean)) out.add(clean);
+    } catch {}
+  }
+  return [...out];
+}
+
+async function fetchSitemapUrls(base: URL, timeoutMs: number): Promise<string[]> {
+  const urls = new Set<string>();
+  try {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), timeoutMs);
+    const r = await fetch(base.origin + "/sitemap.xml", {
+      signal: ctl.signal,
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; AlliarBot/1.0; +https://alliar.com.br)", Accept: "application/xml,text/xml" },
+    });
+    clearTimeout(to);
+    if (!r.ok) return [];
+    const xml = await r.text();
+    const locRe = /<loc>([^<]+)<\/loc>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = locRe.exec(xml))) {
+      try {
+        const u = new URL(m[1]!, base);
+        if (u.origin === base.origin) urls.add(u.origin + u.pathname);
+      } catch {}
+    }
+  } catch {}
+  return [...urls];
+}
+
+async function mapLimit<T>(items: T[], limit: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(limit, Math.max(1, items.length)) }, async () => {
+    while (idx < items.length) {
+      const i = idx++;
+      await fn(items[i]!, i);
+    }
+  });
+  await Promise.all(workers);
+}
+
+/** Deep crawl: home + sitemap + links internos, com limites e concorrência. */
+export async function crawlSiteDeep(website: string, options: DeepCrawlOptions = {}): Promise<DeepCrawlResult> {
+  const {
+    maxPages = 4,
+    includeSitemap = true,
+    maxDepth = 3,
+    timeoutMs = 7000,
+    maxBytes = 500_000,
+    concurrency = 3,
+  } = options;
+
+  const base = isSafePublicUrl(website);
+  if (!base) {
+    return { record: {}, diagnosis: { hasSite: false, error: "url_invalida" }, pagesVisited: 0, urlsVisited: [], internalLinksFound: 0, sitemapFound: false };
+  }
+
+  if (!isOfficialSiteCandidate(website)) {
+    return { record: {}, diagnosis: { hasSite: false, reachable: false, https: base.protocol === "https:", error: "site_invalido" }, pagesVisited: 0, urlsVisited: [], internalLinksFound: 0, sitemapFound: false };
+  }
+
+  const home = await fetchText(base.origin + "/", timeoutMs);
+  const triedHttp = !home && base.protocol === "https:" ? await fetchText(`http://${base.host}/`, timeoutMs) : null;
+  const first = home ?? triedHttp;
+
+  if (!first || first.status >= 500 || (first.status === 404 && !first.html)) {
+    return {
+      record: {},
+      diagnosis: { hasSite: true, reachable: false, https: base.protocol === "https:", status: first?.status, responseTimeMs: first?.responseTimeMs, error: "site_inacessivel" },
+      pagesVisited: first ? 1 : 0,
+      urlsVisited: first ? [first.finalUrl] : [],
+      internalLinksFound: 0,
+      sitemapFound: false,
+    };
+  }
+
+  const finalUrl = new URL(first.finalUrl);
+  const origin = finalUrl.origin;
+
+  const candidatePaths = new Set<string>();
+  for (const p of KEY_PATHS.slice(1, 12)) candidatePaths.add(p);
+  let sitemapFound = false;
+  if (includeSitemap) {
+    const smUrls = await fetchSitemapUrls(finalUrl, timeoutMs);
+    sitemapFound = smUrls.length > 0;
+    for (const u of smUrls) candidatePaths.add(u);
+  }
+  const internal = extractInternalPaths(first.html, finalUrl, 40);
+  for (const p of internal) candidatePaths.add(p);
+
+  const depthOf = (u: string) => {
+    try { return pathDepth(new URL(u).pathname); } catch { return 99; }
+  };
+
+  const candidates = [...candidatePaths]
+    .map((p) => (p.startsWith("http") ? p : origin + p))
+    .filter((u) => depthOf(u) <= Math.max(1, maxDepth))
+    .filter((u) => u !== first.finalUrl)
+    .filter((u) => !SOCIAL_HOST_RE.test(u))
+    .slice(0, 60);
+
+  const acc: PageExtract = {
+    emails: [], commercialEmails: [], supportEmails: [], whatsapp: [], phones: [], socials: {},
+    cnpjs: [], hasAnalytics: false, hasWhatsappLink: false, hasContactForm: false, technologies: [], servicesAndSpecialties: [], pageTitle: undefined, metaDescription: undefined,
+  };
+  const merge = (p: PageExtract) => {
+    acc.emails.push(...p.emails);
+    acc.commercialEmails.push(...p.commercialEmails);
+    acc.supportEmails.push(...p.supportEmails);
+    acc.whatsapp.push(...p.whatsapp);
+    acc.phones.push(...p.phones);
+    acc.cnpjs.push(...p.cnpjs);
+    Object.assign(acc.socials, { ...p.socials, ...acc.socials });
+    acc.hasAnalytics ||= p.hasAnalytics;
+    acc.hasWhatsappLink ||= p.hasWhatsappLink;
+    acc.hasContactForm ||= p.hasContactForm;
+    for (const tech of p.technologies) { if (!acc.technologies.includes(tech)) acc.technologies.push(tech); }
+    for (const s of p.servicesAndSpecialties) { if (!acc.servicesAndSpecialties.includes(s)) acc.servicesAndSpecialties.push(s); }
+    if (!acc.pageTitle && p.pageTitle) acc.pageTitle = p.pageTitle;
+    if (!acc.metaDescription && p.metaDescription) acc.metaDescription = p.metaDescription;
+  };
+
+  merge(extractFromHtml(first.html.slice(0, maxBytes)));
+
+  const urlsVisited: string[] = [first.finalUrl];
+  const pagesToVisit = [...new Set(candidates)].slice(0, Math.max(0, maxPages - 1));
+  await mapLimit(pagesToVisit, Math.max(1, concurrency), async (u) => {
+    const pg = await fetchText(u, timeoutMs);
+    if (pg && pg.status < 400) {
+      merge(extractFromHtml(pg.html.slice(0, maxBytes)));
+      urlsVisited.push(pg.finalUrl);
+    }
+  });
+
+  const diagnosis: SiteDiagnosis = {
+    hasSite: true,
+    reachable: true,
+    https: finalUrl.protocol === "https:",
+    redirectedTo: finalUrl.host !== base.host ? finalUrl.host : undefined,
+    hasAnalytics: acc.hasAnalytics,
+    hasWhatsappLink: acc.hasWhatsappLink,
+    hasContactForm: acc.hasContactForm,
+    technologies: acc.technologies,
+    servicesAndSpecialties: acc.servicesAndSpecialties.slice(0, 10),
+    pageTitle: acc.pageTitle,
+    metaDescription: acc.metaDescription,
+    responseTimeMs: first.responseTimeMs,
+    status: first.status,
+    pagesVisited: urlsVisited.length,
+    urlsVisited,
+    internalLinksFound: internal.length,
+    sitemapFound,
+    visitedPaths: [...new Set(urlsVisited.map((u) => { try { return new URL(u).pathname; } catch { return u; } }))],
+  };
+
+  const uniq = (a: string[]) => [...new Set(a)];
+  return {
+    record: {
+      source: "site",
+      website: finalUrl.origin,
+      emails: uniq(acc.emails),
+      whatsapp: uniq(acc.whatsapp),
+      phones: uniq(acc.phones),
+      socials: acc.socials,
+      cnpj: acc.cnpjs[0],
+    },
+    diagnosis,
+    pagesVisited: urlsVisited.length,
+    urlsVisited,
+    internalLinksFound: internal.length,
+    sitemapFound,
+  };
+}

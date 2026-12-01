@@ -6,6 +6,14 @@ const tenant = z.object({ tenantId: z.string().uuid() });
 export const getB2BStatus = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(input => tenant.parse(input)).handler(async ({ context, data }) => (await import('./b2b.server')).b2bStatus(context, data.tenantId));
 export const saveB2BConnection = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(input => tenant.extend({ apiKey: z.string().trim().min(8).max(512), scope: z.enum(['individual', 'organization']).default('individual') }).parse(input)).handler(async ({ context, data }) => (await import('./b2b.server')).connectB2B(context, data.tenantId, data.apiKey, data.scope));
 export const removeB2BConnection = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(input => tenant.extend({ scope: z.enum(['individual', 'organization']).default('individual') }).parse(input)).handler(async ({ context, data }) => (await import('./b2b.server')).disconnectB2B(context, data.tenantId, data.scope));
+export const saveOptionalB2BProviderFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(input => z.object({ tenantId: z.string().uuid(), provider: z.enum(['serper', 'firecrawl']), apiKey: z.string().trim().min(8).max(512) }).parse(input))
+  .handler(async ({ context, data }) => (await import('./b2b.server')).connectOptionalB2BProvider(context, data));
+export const removeOptionalB2BProviderFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(input => z.object({ tenantId: z.string().uuid(), provider: z.enum(['serper', 'firecrawl']) }).parse(input))
+  .handler(async ({ context, data }) => (await import('./b2b.server')).disconnectOptionalB2BProvider(context, data.tenantId, data.provider));
 export const runB2BEnrichment = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(input => tenant.extend({ domains: z.array(z.string().max(300).transform(normalizeDomain)).min(1).max(10), provider: z.literal('apollo').default('apollo'), force: z.boolean().default(false) }).parse(input)).handler(async ({ context, data }) => (await import('./b2b.server')).enrichB2B(context, data));
 export const retryB2BJob = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(input => tenant.extend({ jobId: z.string().uuid() }).parse(input)).handler(async ({ context, data }) => (await import('./b2b.server')).retryB2BJob(context, data.tenantId, data.jobId));
 export const cancelB2BJob = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(input => tenant.extend({ jobId: z.string().uuid() }).parse(input)).handler(async ({ context, data }) => (await import('./b2b.server')).cancelB2BJob(context, data.tenantId, data.jobId));

@@ -229,7 +229,7 @@ export function calculateLeadScores(
  * intercalando marcas, estabelecimentos independentes, matrizes e filiais,
  * mantendo 100% de todas as unidades encontradas na lista completa.
  */
-export function diversifyLeads(leads: MasterLead[]): MasterLead[] {
+export function diversifyLeadsByScore(leads: MasterLead[]): MasterLead[] {
   if (leads.length <= 2) return leads;
 
   const groups = new Map<string, MasterLead[]>();
@@ -362,6 +362,6 @@ export function sortLeads(leads: MasterLead[], mode: SortMode): MasterLead[] {
 
     case "recomendada":
     default:
-      return diversifyLeads(list);
+      return diversifyLeadsByScore(list);
   }
 }

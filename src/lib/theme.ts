@@ -1,4 +1,4 @@
-export type ColorPalette = "pastel" | "blue" | "mint" | "lavender" | "dark";
+export type ColorPalette = "pastel" | "blue" | "mint" | "lavender" | "dark" | "mint-glass";
 
 export interface ThemeOption {
   id: ColorPalette;
@@ -17,7 +17,8 @@ export const THEME_PALETTES: ThemeOption[] = [
     id: "pastel",
     name: "Bege Pastel",
     badge: "Padrão Oficial",
-    description: "Fundo acolhedor em bege linho (#F7F3EB), cartões em branco suave (#FFFDF9) e detalhes em terracota suave.",
+    description:
+      "Fundo acolhedor em bege linho (#F7F3EB), cartões em branco suave (#FFFDF9) e detalhes em terracota suave.",
     preview: {
       primary: "#C25E38",
       accent: "#EFE4D4",
@@ -68,6 +69,18 @@ export const THEME_PALETTES: ThemeOption[] = [
       bg: "#090d16",
     },
   },
+  {
+    id: "mint-glass",
+    name: "Mint Glass",
+    badge: "Verde Sálvia · Glass",
+    description:
+      "Gradiente verde sálvia orgânico, superfícies em vidro translúcido, verde-oliva #4D7C55 e pílulas escuras com transições elásticas.",
+    preview: {
+      primary: "#4D7C55",
+      accent: "#C8E6C9",
+      bg: "#EBF3EC",
+    },
+  },
 ];
 
 const STORAGE_PALETTE_KEY = "alliar:color_palette";
@@ -83,7 +96,7 @@ export function applyThemePalette(palette: ColorPalette, isDark = false) {
   const html = document.documentElement;
 
   // Remove classes anteriores
-  html.classList.remove("theme-blue", "theme-mint", "theme-lavender", "dark");
+  html.classList.remove("theme-blue", "theme-mint", "theme-lavender", "theme-mint-glass", "dark");
 
   if (palette === "dark" || isDark) {
     html.classList.add("dark");
@@ -93,8 +106,11 @@ export function applyThemePalette(palette: ColorPalette, isDark = false) {
     html.classList.add("theme-mint");
   } else if (palette === "lavender") {
     html.classList.add("theme-lavender");
+  } else if (palette === "mint-glass") {
+    html.classList.add("theme-mint-glass");
   }
   // "pastel" usa as variáveis padrão de :root
+  html.dataset.theme = palette;
 
   localStorage.setItem(STORAGE_PALETTE_KEY, palette);
 }

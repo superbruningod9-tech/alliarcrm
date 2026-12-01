@@ -19,6 +19,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useApp } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
+import { supabase } from "@/integrations/supabase/client";
+import { useQuery } from "@tanstack/react-query";
+import { motion } from "framer-motion";
+import { SellerCard } from "@/components/alliar/SellerCard";
+import { FluidTabs } from "@/components/alliar/FluidTabs";
 import { brl } from "@/lib/pix";
 import { seo } from "@/lib/seo";
 import { beep } from "@/lib/rules";
@@ -39,8 +45,26 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 const tempScore = { quente: 3, morno: 2, frio: 1 } as const;
 const prioScore = { alta: 3, "média": 2, baixa: 1 } as const;
 
+const staggerContainer = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
+const staggerCard = {
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { type: "spring" as const, stiffness: 350, damping: 30 } },
+};
+
 export function Dashboard() {
   const app = useApp();
+  const { user } = useAuth();
+  const [topMode, setTopMode] = useState<"Prioridade" | "Valor" | "Recentes">("Prioridade");
+  const profileAvatarQuery = useQuery({
+    queryKey: ["profile-avatar", user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data } = await supabase.from("profiles").select("avatar_url").eq("id", user?.id ?? "").maybeSingle();
+      return data;
+    },
+  });
+  const avatarUrl = profileAvatarQuery.data?.avatar_url || app.userAvatar || "";
+  const sellerRole = app.structure === "equipe" ? "Modo Equipe · Alliar CRM" : "Modo Solo · Alliar CRM";
   const [dailyGoal, setDailyGoal] = useState<number>(10000);
   const [editingGoal, setEditingGoal] = useState(false);
   const [tempGoalInput, setTempGoalInput] = useState("10000");
@@ -61,16 +85,26 @@ export function Dashboard() {
 
   const goalPercent = Math.min(100, Math.round((todayWonValue / dailyGoal) * 100)) || 0;
 
-  // Top 3 negócios com maior prioridade e valor
+  // Top 3 negócios — ordenação escolhida pelo vendedor (dados reais do funil)
   const top = useMemo(() => {
-    return [...open]
-      .sort(
+    const sorted = [...open];
+    if (topMode === "Valor") {
+      sorted.sort((a, b) => b.value - a.value);
+    } else if (topMode === "Recentes") {
+      sorted.sort(
+        (a, b) =>
+          new Date(b.updatedAt || b.createdAt).getTime() -
+          new Date(a.updatedAt || a.createdAt).getTime(),
+      );
+    } else {
+      sorted.sort(
         (a, b) =>
           tempScore[b.temp] + prioScore[b.priority] - (tempScore[a.temp] + prioScore[a.priority]) ||
-          b.value - a.value
-      )
-      .slice(0, 3);
-  }, [open]);
+          b.value - a.value,
+      );
+    }
+    return sorted.slice(0, 3);
+  }, [open, topMode]);
 
   // Leads em vácuo (sem contato recente ou em estágio inicial precisando de atenção)
   const leadsInVacuo = useMemo(() => {
@@ -136,6 +170,17 @@ export function Dashboard() {
         </div>
       </div>
 
+      {/* CARD DO VENDEDOR — foto real do perfil do CRM (tema Mint Glass) */}
+      <div className="flex justify-start">
+        <SellerCard
+          name={app.userName || "Vendedor"}
+          role={sellerRole}
+          avatarUrl={avatarUrl}
+          coverUrl={avatarUrl || undefined}
+          statusLabel={`${open.length} negócio(s) ativo(s)`}
+        />
+      </div>
+
       {/* PAINEL DE METAS DIÁRIAS & INDICADORES CHAVE */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Meta Financeira do Dia */}
@@ -180,7 +225,7 @@ export function Dashboard() {
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                className="h-full rounded-full bg-primary transition-all duration-500"
                 style={{ width: `${goalPercent}%` }}
               />
             </div>
@@ -264,9 +309,16 @@ export function Dashboard() {
               Priorizados por alta probabilidade, temperatura quente e valor financeiro.
             </p>
           </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <FluidTabs
+            tabs={["Prioridade", "Valor", "Recentes"]}
+            activeTab={topMode}
+            onChange={(tab) => setTopMode(tab as typeof topMode)}
+          />
           <Link to="/pipeline" className="text-xs font-medium text-primary hover:underline flex items-center gap-1">
             Ver funil completo <ArrowUpRight className="size-3.5" />
           </Link>
+        </div>
         </div>
 
         {app.loading ? (
@@ -281,10 +333,12 @@ export function Dashboard() {
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <motion.div className="space-y-3" variants={staggerContainer} initial="hidden" animate="show">
             {top.map((l, i) => (
-              <div
+              <motion.div
                 key={l.id}
+                variants={staggerCard}
+                whileHover={{ y: -3 }}
                 className="group flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-xl border bg-card p-4 transition-all hover:border-primary/50 hover:shadow-md"
               >
                 <div className="flex items-start gap-3 min-w-0">
@@ -343,9 +397,9 @@ export function Dashboard() {
                     </Button>
                   </div>
                 </div>
-              </div>
+              </motion.div>
             ))}
-          </div>
+          </motion.div>
         )}
       </section>
 

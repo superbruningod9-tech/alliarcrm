@@ -159,6 +159,75 @@
   --sidebar-primary: oklch(0.62 0.18 298);
 }
 
+/* PALETA: MINT GLASS — Verde Sálvia + Glassmorphism */
+.theme-mint-glass,
+[data-theme="mint-glass"] {
+  --bg-canvas: radial-gradient(circle at 15% 20%, #f1f6f1 0%, #dcecdf 45%, #bce0c2 100%);
+  --surface-glass: rgba(255, 255, 255, 0.72);
+  --surface-glass-hover: rgba(255, 255, 255, 0.88);
+  --border-glass: rgba(255, 255, 255, 0.85);
+  --text-primary: #1c211d;
+  --text-secondary: #5c665e;
+  --accent-green: #4d7c55;
+  --accent-pill: #242624;
+  --shadow-soft: 0 12px 32px -8px rgba(36, 58, 40, 0.08);
+
+  --background: #EBF3EC;
+  --foreground: var(--text-primary);
+  --card: var(--surface-glass);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-glass-hover);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--accent-green);
+  --primary-foreground: #FFFFFF;
+  --secondary: #DCECDF;
+  --secondary-foreground: var(--text-primary);
+  --muted: #E8F0E9;
+  --muted-foreground: var(--text-secondary);
+  --accent: #DDEBDF;
+  --accent-foreground: #2D4F33;
+  --destructive: #B23A3A;
+  --destructive-foreground: #FFFFFF;
+  --warning: #B9862B;
+  --info: #3A6EA5;
+  --border: var(--border-glass);
+  --input: rgba(255, 255, 255, 0.9);
+  --ring: var(--accent-green);
+  --sidebar: rgba(235, 243, 236, 0.82);
+  --sidebar-foreground: var(--text-primary);
+  --sidebar-primary: var(--accent-green);
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #DDEBDF;
+  --sidebar-accent-foreground: var(--text-primary);
+  --sidebar-border: var(--border-glass);
+  --sidebar-ring: var(--accent-green);
+}
+
+html.theme-mint-glass body,
+html[data-theme="mint-glass"] body {
+  background-color: transparent;
+  background-image: var(--bg-canvas);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.glass-card {
+  background: var(--surface-glass, var(--card));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-glass, var(--border));
+  border-radius: 24px;
+  box-shadow: var(--shadow-soft, 0 12px 32px -8px rgba(36, 58, 40, 0.08));
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
+}
+
+.theme-mint-glass .glass-card:hover,
+[data-theme="mint-glass"] .glass-card:hover {
+  background: var(--surface-glass-hover);
+  transform: translateY(-3px);
+}
+
 .dark {
   --background: oklch(0.155 0.006 165);
   --foreground: oklch(0.95 0.005 150);

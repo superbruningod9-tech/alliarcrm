@@ -504,23 +504,18 @@ ${crmContextSummary}`;
         if (ctx) {
           setLoading(true);
           try {
-            const res = (await runResearch({
+            const res = await runResearch({
               data: { tenantId: app.tenantId ?? "", company: { name: ctx.name, cnpj: ctx.cnpj }, question: textToSend },
-            })) as {
-              answer?: string | null;
-              error?: string | null;
-              findings?: {
-                companyName?: string | null;
-                cnpj?: string | null;
-                phones?: string[] | null;
-                site?: unknown;
-                email?: string | null;
-                insights?: Record<string, unknown> | null;
-              } | null;
-            } | null;
-            const answer = res?.answer ?? null;
-            const error = res?.error ?? null;
-            const found = res?.findings ?? null;
+            });
+            const answer = res.answer ?? null;
+            const error = res.error ?? null;
+            const found = res.findings as {
+              companyName?: unknown;
+              cnpj?: unknown;
+              phones?: unknown;
+              site?: unknown;
+              email?: unknown;
+            };
             const fields: ResearchField[] = [];
             const researchDate = new Date().toLocaleDateString("pt-BR");
             const addField = (key: ResearchField["key"], label: string, value: unknown, source: string) => {
@@ -589,12 +584,38 @@ ${crmContextSummary}`;
             },
           });
           const text = res.text || "Não encontrei informações suficientes para responder.";
+          // Aprimoramento B2B: qualificação comercial (fit × intenção) com recomendação.
+          let copilotText = text;
+          try {
+            const qual = await runQualifyB2BLead({
+              data: {
+                context: JSON.stringify({
+                  name: researchContext?.name ?? selectedLead?.company,
+                  cnpj: researchContext?.cnpj ?? selectedLead?.cnpj,
+                  website: selectedLead?.website ?? selectedLead?.domain ?? undefined,
+                  phones: selectedLead?.phones ?? [],
+                  emails: selectedLead?.emails ?? [],
+                  socials: selectedLead?.socials ?? {},
+                  completeness: selectedLead?.completeness,
+                  triggers: selectedLead?.triggers,
+                  serviceOpportunities: selectedLead?.serviceOpportunities,
+                  siteDiagnosis: selectedLead?.siteDiagnosis,
+                  lastEnrichedAt: selectedLead?.lastEnrichedAt,
+                }),
+              },
+            });
+            if (qual?.qualification && qual.recommendation) {
+              copilotText = `${text}\n\n${qual.recommendation}`;
+            }
+          } catch {
+            // A recomendacao e complementar: falha nao deve derrubar a resposta principal.
+          }
           setMessages((prev) => [
             ...prev,
             {
               id: `reply-${Date.now()}`,
               sender: "copilot",
-              text,
+              text: copilotText,
               timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
             },
           ]);
@@ -607,63 +628,6 @@ ${crmContextSummary}`;
               sender: "copilot",
               text: "Desculpe, tive uma instabilidade ao responder sobre a prospecção. Tente novamente em instantes.",
               timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-            },
-          ]);
-          return;
-        } finally {
-          setLoading(false);
-        }
-      }
-
-      // 3b. Qualificação comercial B2B (fit × qualidade de dados × intenção)
-      const wantsQualifyB2B = /qualific|score|pontua|fica entre|lead (boa|ruim|fraco|forte)|vale a pena (prospect|ligar|abordar)|classificar/i.test(
-        textToSend.toLowerCase(),
-      );
-      if (wantsQualifyB2B && researchContext) {
-        setLoading(true);
-        try {
-          const qual = await runQualifyB2BLead({
-            data: {
-              context: JSON.stringify({
-                name: researchContext.name,
-                cnpj: researchContext.cnpj,
-                website: undefined,
-                phones: [],
-                emails: [],
-                socials: {},
-                triggers: [],
-                serviceOpportunities: [],
-              }),
-            },
-          });
-          const recommendation =
-            qual?.recommendation ||
-            "Não foi possível gerar a qualificação comercial agora.";
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `reply-${Date.now()}`,
-              sender: "copilot",
-              text: recommendation,
-              timestamp: new Date().toLocaleTimeString("pt-BR", {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
-            },
-          ]);
-          return;
-        } catch {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `err-${Date.now()}`,
-              sender: "copilot",
-              text:
-                "Desculpe, tive uma instabilidade ao qualificar o lead. Tente novamente em instantes.",
-              timestamp: new Date().toLocaleTimeString("pt-BR", {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
             },
           ]);
           return;

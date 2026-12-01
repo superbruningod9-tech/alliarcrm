@@ -40,14 +40,6 @@ const INTENT_SYSTEM = [
   "Resposta sem texto adicional.",
 ].join(" ");
 
-interface B2BQualitativeInsights {
-  doresProvaveis: string[];
-  tecnologiasSugeridas: string[];
-  maturidade: string | null;
-  resumo: string;
-  fonteDosDados: string;
-}
-
 function parseJsonObject(text: string): Record<string, unknown> | null {
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return null;
@@ -375,7 +367,7 @@ export const researchCompany = createServerFn({ method: "POST" })
 
     let answer: string | null = null;
     let error: string | null = null;
-    let insights: B2BQualitativeInsights | null = null;
+    let insights: Record<string, unknown> | null = null;
     let insightsError: string | null = null;
     try {
       const contextJson = JSON.stringify(findings);
@@ -412,7 +404,7 @@ export const researchCompany = createServerFn({ method: "POST" })
           maturidade: typeof qual["maturidade"] === "string" ? (qual["maturidade"] as string) : null,
           resumo: typeof qual["resumo"] === "string" ? (qual["resumo"] as string).slice(0, 600) : "",
           fonteDosDados: typeof qual["fonteDosDados"] === "string" ? (qual["fonteDosDados"] as string) : "coletado",
-        } as B2BQualitativeInsights;
+        };
       }
     } catch (e) {
       insightsError = e instanceof Error ? e.message : "Falha ao gerar insights qualitativos";
@@ -436,29 +428,21 @@ export const qualifyB2BLead = createServerFn({ method: "POST" })
     try {
       const parsed = JSON.parse(data.context) as Record<string, unknown>;
       const lead: LeadForScoring = {
-        ...(typeof parsed["name"] === "string" ? { name: parsed["name"] } : {}),
-        ...(typeof parsed["cnpj"] === "string" ? { cnpj: parsed["cnpj"] } : {}),
-        ...(typeof parsed["website"] === "string" ? { website: parsed["website"] } : {}),
-        ...(Array.isArray(parsed["phones"]) ? { phones: parsed["phones"] as LeadForScoring["phones"] } : {}),
-        ...(Array.isArray(parsed["emails"]) ? { emails: parsed["emails"] as LeadForScoring["emails"] } : {}),
-        ...(parsed["socials"] && typeof parsed["socials"] === "object"
-          ? { socials: parsed["socials"] as Record<string, string> }
-          : {}),
-        ...(parsed["completeness"] && typeof parsed["completeness"] === "object"
-          ? { completeness: parsed["completeness"] as LeadForScoring["completeness"] }
-          : {}),
-        ...(Array.isArray(parsed["triggers"]) ? { triggers: parsed["triggers"] as string[] } : {}),
-        ...(Array.isArray(parsed["serviceOpportunities"])
-          ? { serviceOpportunities: parsed["serviceOpportunities"] as string[] }
-          : {}),
-        ...(parsed["siteDiagnosis"] && typeof parsed["siteDiagnosis"] === "object"
-          ? { siteDiagnosis: parsed["siteDiagnosis"] as LeadForScoring["siteDiagnosis"] }
-          : {}),
-        ...(parsed["fiscal"] && typeof parsed["fiscal"] === "object"
-          ? { fiscal: parsed["fiscal"] as LeadForScoring["fiscal"] }
-          : {}),
-        ...(typeof parsed["lastEnrichedAt"] === "string" ? { lastEnrichedAt: parsed["lastEnrichedAt"] } : {}),
-      } as LeadForScoring;
+        name: typeof parsed["name"] === "string" ? parsed["name"] : undefined,
+        cnpj: typeof parsed["cnpj"] === "string" ? parsed["cnpj"] : undefined,
+        website: typeof parsed["website"] === "string" ? parsed["website"] : undefined,
+        phones: Array.isArray(parsed["phones"]) ? (parsed["phones"] as LeadForScoring["phones"]) : [],
+        emails: Array.isArray(parsed["emails"]) ? (parsed["emails"] as LeadForScoring["emails"]) : [],
+        socials: (parsed["socials"] as Record<string, string>) ?? {},
+        completeness: (parsed["completeness"] as LeadForScoring["completeness"]) ?? undefined,
+        triggers: Array.isArray(parsed["triggers"]) ? (parsed["triggers"] as string[]) : [],
+        serviceOpportunities: Array.isArray(parsed["serviceOpportunities"])
+          ? (parsed["serviceOpportunities"] as string[])
+          : [],
+        siteDiagnosis: (parsed["siteDiagnosis"] as LeadForScoring["siteDiagnosis"]) ?? undefined,
+        fiscal: (parsed["fiscal"] as LeadForScoring["fiscal"]) ?? undefined,
+        lastEnrichedAt: typeof parsed["lastEnrichedAt"] === "string" ? parsed["lastEnrichedAt"] : undefined,
+      };
 
       const qualification: CommercialScore = computeCommercialScore(lead);
       const fitScore = qualification.fit.score;
@@ -466,8 +450,7 @@ export const qualifyB2BLead = createServerFn({ method: "POST" })
 
       let recommendation = "";
       if (fitScore === null) {
-        recommendation =
-          "Qualificação comercial indisponível: contexto de segmento/ICP insuficiente para avaliar fit.";
+        recommendation = "Qualificação comercial indisponível: contexto de segmento/ICP insuficiente para avaliar fit.";
       } else if ((fitScore ?? 0) >= 70 && (intentScore ?? 0) >= 40) {
         recommendation = `Lead qualificado para prospecção prioritária (fit ${fitScore}/100, intenção ${intentScore}/100).`;
       } else {

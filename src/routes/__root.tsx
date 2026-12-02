@@ -17,6 +17,7 @@ import appCss from "../styles.css?url";
 // Os arquivos permanecem no disco; reative apenas se migrar os tokens corretamente.
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "../lib/auth";
+import { AnimatedBackground } from "../components/alliar/AnimatedBackground";
 
 import { Toaster } from "../components/ui/sonner";
 
@@ -44,7 +45,6 @@ function NotFoundComponent() {
     </div>
   );
 }
-
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
@@ -94,13 +94,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Alliar — CRM de vendas WhatsApp-first" },
-      { name: "description", content: "CRM e automação de vendas para o Brasil: funil, WhatsApp, PIX e IA." },
+      {
+        name: "description",
+        content: "CRM e automação de vendas para o Brasil: funil, WhatsApp, PIX e IA.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "Alliar — CRM de vendas WhatsApp-first" },
-      { property: "og:description", content: "CRM e automação de vendas para o Brasil: funil, WhatsApp, PIX e IA." },
+      {
+        property: "og:description",
+        content: "CRM e automação de vendas para o Brasil: funil, WhatsApp, PIX e IA.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      
     ],
     links: [
       {
@@ -108,7 +113,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap",
+      },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
   }),
@@ -138,6 +146,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+      <AnimatedBackground />
       <AuthProvider>
         <Outlet />
         <Toaster richColors position="bottom-right" />

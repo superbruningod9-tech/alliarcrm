@@ -1057,13 +1057,17 @@ export type Database = {
       whatsapp_messages: {
         Row: {
           body: string
+          channel: string
           created_at: string
           direction: string
           error: string | null
+          external_contact_id: string | null
           id: string
           kind: string
           lead_id: string | null
+          metadata: Json
           phone: string
+          sender_name: string | null
           sent_by: string | null
           status: string
           status_at: string | null
@@ -1072,13 +1076,17 @@ export type Database = {
         }
         Insert: {
           body?: string
+          channel?: string
           created_at?: string
           direction: string
           error?: string | null
+          external_contact_id?: string | null
           id?: string
           kind?: string
           lead_id?: string | null
+          metadata?: Json
           phone: string
+          sender_name?: string | null
           sent_by?: string | null
           status?: string
           status_at?: string | null
@@ -1087,13 +1095,17 @@ export type Database = {
         }
         Update: {
           body?: string
+          channel?: string
           created_at?: string
           direction?: string
           error?: string | null
+          external_contact_id?: string | null
           id?: string
           kind?: string
           lead_id?: string | null
+          metadata?: Json
           phone?: string
+          sender_name?: string | null
           sent_by?: string | null
           status?: string
           status_at?: string | null

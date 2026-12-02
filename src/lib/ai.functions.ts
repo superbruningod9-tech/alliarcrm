@@ -176,3 +176,27 @@ export const aiAssist = createServerFn({ method: "POST" })
       };
     }
   });
+
+const CopilotMsg = z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(12000) });
+const CopilotChatInput = z.object({
+  system: z.string().min(1).max(20000),
+  messages: z.array(CopilotMsg).min(1).max(40),
+});
+
+/** Dynamic Copilot chat endpoint preserving full conversation history and live screen context. */
+export const copilotChat = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => CopilotChatInput.parse(d))
+  .handler(async ({ data }) => {
+    try {
+      const result = await runAiDetailed(
+        data.system,
+        data.messages.map((m) => ({ role: m.role, content: m.content })),
+        { task: "copilot" },
+      );
+      return { text: result.text, error: null as string | null };
+    } catch (e) {
+      console.error("copilotChat", e);
+      return { text: "", error: e instanceof Error ? e.message : "Falha na IA do servidor" };
+    }
+  });

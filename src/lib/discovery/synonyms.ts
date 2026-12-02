@@ -361,6 +361,26 @@ const NICHES: { match: string[]; profile: NicheProfile }[] = [
     },
   },
   {
+    match: ["fabrica", "fábrica", "industria", "indústria", "manufatura", "metalurgica", "metalúrgica", "usinagem", "fabril"],
+    profile: {
+      label: "Fábrica / Indústria",
+      synonyms: [
+        "fábrica",
+        "indústria",
+        "manufatura",
+        "metalúrgica",
+        "usinagem",
+        "produção industrial",
+        "planta industrial",
+        "galpão industrial",
+      ],
+      relatedCategories: ["distribuidora", "transportadora", "logística", "atacado"],
+      osm: ["man_made=works", "building=industrial", "landuse=industrial", "industrial=*"],
+      google: ["factory", "manufacturer", "industrial"],
+      cnaeTerms: ["fabricação", "indústria", "manufatura"],
+    },
+  },
+  {
     match: ["panificadora", "industria alimenticia", "confeitaria industrial", "fabrica de alimentos"],
     profile: {
       label: "Indústria Alimentícia",

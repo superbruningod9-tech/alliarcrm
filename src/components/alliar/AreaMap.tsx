@@ -106,9 +106,24 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
         onPointerDown={onDown} onPointerMove={onMoveEv} onPointerUp={onUp}
         onWheel={(e) => setView((v) => ({ ...v, z: Math.min(18, Math.max(4, v.z + (e.deltaY < 0 ? 1 : -1))) }))}>
         {tiles.map((t) => (
-          <img key={t.key} src={t.url} alt="" draggable={false} loading="lazy" referrerPolicy="strict-origin-when-cross-origin"
-            onError={() => onTileError?.()}
-            className="absolute" style={{ left: t.x, top: t.y, width: TILE, height: TILE }} />
+          <img
+            key={t.key}
+            src={t.url}
+            alt=""
+            draggable={false}
+            referrerPolicy="no-referrer-when-downgrade"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.opacity = "0";
+              onTileError?.();
+            }}
+            className="absolute max-w-none pointer-events-none select-none"
+            style={{
+              left: Math.round(t.x),
+              top: Math.round(t.y),
+              width: TILE,
+              height: TILE,
+            }}
+          />
         ))}
         <svg className="absolute inset-0 pointer-events-none" width={size.w} height={size.h}>
           {circle && <circle cx={circle.x} cy={circle.y} r={circle.r} fill="rgba(99,102,241,.18)" stroke="#6366f1" strokeWidth={2} />}

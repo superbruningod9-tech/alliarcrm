@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Columns3,
   GraduationCap,
@@ -51,11 +52,12 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { LeadSheet } from "./LeadSheet";
 import { beep } from "@/lib/rules";
-import { CompanySetup } from "./CompanySetup";
 import { TabTour } from "./TabTour";
-import { AiCopilot } from "./AiCopilot";
+
+const LeadSheet = lazy(() => import("./LeadSheet").then((m) => ({ default: m.LeadSheet })));
+const CompanySetup = lazy(() => import("./CompanySetup").then((m) => ({ default: m.CompanySetup })));
+const AiCopilot = lazy(() => import("./AiCopilot").then((m) => ({ default: m.AiCopilot })));
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -157,8 +159,19 @@ export function Shell({ children }: { children: ReactNode }) {
   });
   const headerAvatar = profileAvatarQuery.data?.avatar_url || app.userAvatar || "";
   const nav = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
+
+  useEffect(() => {
+    const targets = ['/dashboard', '/pipeline', '/inbox', '/contatos'] as const;
+    const preload = () => {
+      for (const to of targets) void router.preloadRoute({ to }).catch(() => {});
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === 'function') ric(preload, { timeout: 1500 });
+    else setTimeout(preload, 600);
+  }, [router]);
   const [cmd, setCmd] = useState(false);
   const [tour, setTour] = useState(0);
 
@@ -237,6 +250,45 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const renderNavContent = (isCollapsed: boolean, onNavigate?: () => void) => (
     <>
+      {/* PERFIL INTEGRADO NO CANTO ESQUERDO */}
+      {!isCollapsed ? (
+        <Link
+          to="/perfil"
+          onClick={() => onNavigate?.()}
+          className="mb-3 flex items-start gap-2.5 rounded-xl border border-sidebar-border/80 bg-background/70 p-2.5 hover:bg-background transition-colors"
+        >
+          <div className="size-10 rounded-xl overflow-hidden bg-primary/10 text-primary grid place-items-center text-xs font-bold shrink-0 ring-1 ring-border/60">
+            {headerAvatar ? (
+              <img src={headerAvatar} alt="Foto de perfil" className="size-full object-cover" />
+            ) : (
+              avatarInitials(app.userName)
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-sidebar-foreground truncate">{app.userName}</p>
+            <p className="text-[10px] text-muted-foreground truncate">
+              {app.structure === "equipe" ? "Modo Equipe" : "Modo Solo"}
+            </p>
+            <p className="mt-0.5 text-[10px] text-primary/90 font-medium truncate">
+              {app.tenants.find((t) => t.id === app.tenantId)?.name || "Alliar CRM"}
+            </p>
+          </div>
+        </Link>
+      ) : (
+        <Link
+          to="/perfil"
+          onClick={() => onNavigate?.()}
+          title={app.userName}
+          className="mb-3 mx-auto size-9 rounded-xl overflow-hidden bg-primary/10 text-primary grid place-items-center text-xs font-bold ring-1 ring-border/60"
+        >
+          {headerAvatar ? (
+            <img src={headerAvatar} alt="Foto de perfil" className="size-full object-cover" />
+          ) : (
+            avatarInitials(app.userName)
+          )}
+        </Link>
+      )}
+
       {/* BUSCA RÁPIDA */}
       {isCollapsed ? (
         <Tooltip>
@@ -608,22 +660,47 @@ export function Shell({ children }: { children: ReactNode }) {
           ) : app.error ? (
             <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center space-y-3">
               <p className="font-semibold text-destructive">Não foi possível carregar os dados.</p>
+              <p className="text-sm text-muted-foreground">Verifique sua conexão e tente novamente. Sua sessão não foi encerrada.</p>
               <Button onClick={() => app.refresh()} variant="outline" className="rounded-xl">
                 Tentar novamente
               </Button>
             </div>
           ) : !app.tenantId ? (
-            <CompanySetup />
+            app.noTenants ? (
+              <Suspense fallback={<div className="py-20 text-center text-sm text-muted-foreground">Carregando configuração…</div>}>
+                <CompanySetup />
+              </Suspense>
+            ) : (
+              <div className="rounded-2xl border border-border bg-card p-6 text-center space-y-3">
+                <p className="font-semibold text-foreground">Reconectando sua empresa…</p>
+                <p className="text-sm text-muted-foreground">Não redirecionamos você. Tente recarregar os dados.</p>
+                <Button onClick={() => app.refresh()} variant="outline" className="rounded-xl">Tentar novamente</Button>
+              </div>
+            )
           ) : (
-            children
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={path}
+                initial={{ opacity: 0, y: 10, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {children}
+              </motion.div>
+            </AnimatePresence>
           )}
         </main>
       </div>
 
-      <LeadSheet />
+      <Suspense fallback={null}>
+        <LeadSheet />
+      </Suspense>
 
       {/* COPILOTO DE IA FLUTUANTE */}
-      <AiCopilot activePath={path} />
+      <Suspense fallback={null}>
+        <AiCopilot activePath={path} />
+      </Suspense>
 
       {/* COMMAND PALETTE (CMD+K) */}
       <CommandDialog open={cmd} onOpenChange={setCmd}>

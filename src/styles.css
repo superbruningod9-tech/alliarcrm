@@ -84,49 +84,49 @@
 :root {
   --radius: 0.75rem;
   /* Paleta Padrão: Bege Pastel (#F7F3EB / #FFFDF9 / Terracota Suave / Areia) */
-  --background: #F7F3EB;
-  --foreground: #2C251E;
-  --card: #FFFDF9;
-  --card-foreground: #2C251E;
-  --popover: #FFFDF9;
-  --popover-foreground: #2C251E;
-  --primary: #A84F2E;
-  --primary-foreground: #FFFDF9;
-  --secondary: #EFE8DC;
-  --secondary-foreground: #2C251E;
-  --muted: #EFE8DC;
-  --muted-foreground: #766B5E;
-  --accent: #EFE4D4;
-  --accent-foreground: #2C251E;
-  --destructive: #DC2626;
-  --destructive-foreground: #FFFFFF;
-  --warning: #D9822B;
-  --info: #2563EB;
-  --border: #E8DECD;
-  --input: #E8DECD;
-  --ring: #C25E38;
+  --background: #f7f3eb;
+  --foreground: #2c251e;
+  --card: #fffdf9;
+  --card-foreground: #2c251e;
+  --popover: #fffdf9;
+  --popover-foreground: #2c251e;
+  --primary: #a84f2e;
+  --primary-foreground: #fffdf9;
+  --secondary: #efe8dc;
+  --secondary-foreground: #2c251e;
+  --muted: #efe8dc;
+  --muted-foreground: #766b5e;
+  --accent: #efe4d4;
+  --accent-foreground: #2c251e;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --warning: #d9822b;
+  --info: #2563eb;
+  --border: #e8decd;
+  --input: #e8decd;
+  --ring: #c25e38;
 
   /* Tons Pastéis Semânticos Suaves */
-  --pastel-mint: #E2F0E7;
-  --pastel-lavender: #ECE5F6;
-  --pastel-peach: #FAEDE4;
-  --pastel-sky: #E2ECF7;
-  --pastel-rose: #F9E5E7;
+  --pastel-mint: #e2f0e7;
+  --pastel-lavender: #ece5f6;
+  --pastel-peach: #faede4;
+  --pastel-sky: #e2ecf7;
+  --pastel-rose: #f9e5e7;
 
-  --chart-1: #C25E38;
-  --chart-2: #3B82F6;
-  --chart-3: #D9822B;
-  --chart-4: #8B5CF6;
-  --chart-5: #10B981;
+  --chart-1: #c25e38;
+  --chart-2: #3b82f6;
+  --chart-3: #d9822b;
+  --chart-4: #8b5cf6;
+  --chart-5: #10b981;
 
-  --sidebar: #F2ECE1;
-  --sidebar-foreground: #2C251E;
-  --sidebar-primary: #C25E38;
-  --sidebar-primary-foreground: #FFFDF9;
-  --sidebar-accent: #E8DEC8;
-  --sidebar-accent-foreground: #2C251E;
-  --sidebar-border: #E2D7C5;
-  --sidebar-ring: #C25E38;
+  --sidebar: #f2ece1;
+  --sidebar-foreground: #2c251e;
+  --sidebar-primary: #c25e38;
+  --sidebar-primary-foreground: #fffdf9;
+  --sidebar-accent: #e8dec8;
+  --sidebar-accent-foreground: #2c251e;
+  --sidebar-border: #e2d7c5;
+  --sidebar-ring: #c25e38;
 }
 
 /* PALETA: AZUL CORPORATIVO */
@@ -159,6 +159,77 @@
   --sidebar-primary: oklch(0.62 0.18 298);
 }
 
+/* PALETA: MINT GLASS — Verde Sálvia + Glassmorphism */
+.theme-mint-glass,
+[data-theme="mint-glass"] {
+  --bg-canvas: radial-gradient(circle at 15% 20%, #f1f6f1 0%, #dcecdf 45%, #bce0c2 100%);
+  --surface-glass: rgba(255, 255, 255, 0.72);
+  --surface-glass-hover: rgba(255, 255, 255, 0.88);
+  --border-glass: rgba(255, 255, 255, 0.85);
+  --text-primary: #1c211d;
+  --text-secondary: #5c665e;
+  --accent-green: #4d7c55;
+  --accent-pill: #242624;
+  --shadow-soft: 0 12px 32px -8px rgba(36, 58, 40, 0.08);
+
+  --background: #ebf3ec;
+  --foreground: var(--text-primary);
+  --card: var(--surface-glass);
+  --card-foreground: var(--text-primary);
+  --popover: var(--surface-glass-hover);
+  --popover-foreground: var(--text-primary);
+  --primary: var(--accent-green);
+  --primary-foreground: #ffffff;
+  --secondary: #dcecdf;
+  --secondary-foreground: var(--text-primary);
+  --muted: #e8f0e9;
+  --muted-foreground: var(--text-secondary);
+  --accent: #ddebdf;
+  --accent-foreground: #2d4f33;
+  --destructive: #b23a3a;
+  --destructive-foreground: #ffffff;
+  --warning: #b9862b;
+  --info: #3a6ea5;
+  --border: var(--border-glass);
+  --input: rgba(255, 255, 255, 0.9);
+  --ring: var(--accent-green);
+  --sidebar: rgba(235, 243, 236, 0.82);
+  --sidebar-foreground: var(--text-primary);
+  --sidebar-primary: var(--accent-green);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ddebdf;
+  --sidebar-accent-foreground: var(--text-primary);
+  --sidebar-border: var(--border-glass);
+  --sidebar-ring: var(--accent-green);
+}
+
+html.theme-mint-glass body,
+html[data-theme="mint-glass"] body {
+  background-color: transparent;
+  background-image: var(--bg-canvas);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.glass-card {
+  background: var(--surface-glass, var(--card));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-glass, var(--border));
+  border-radius: 24px;
+  box-shadow: var(--shadow-soft, 0 12px 32px -8px rgba(36, 58, 40, 0.08));
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.2s ease;
+}
+
+.theme-mint-glass .glass-card:hover,
+[data-theme="mint-glass"] .glass-card:hover {
+  background: var(--surface-glass-hover);
+  transform: translateY(-3px);
+}
+
 .dark {
   --background: oklch(0.155 0.006 165);
   --foreground: oklch(0.95 0.005 150);
@@ -181,7 +252,14 @@
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 12%);
   --ring: oklch(0.78 0.18 150);
-  --sidebar: oklch(0.135 0.006 165); --sidebar-foreground: oklch(0.95 0.005 150); --sidebar-primary: oklch(0.78 0.18 150); --sidebar-primary-foreground: oklch(0.16 0.02 160); --sidebar-accent: oklch(0.22 0.008 165); --sidebar-accent-foreground: oklch(0.95 0.005 150); --sidebar-border: oklch(1 0 0 / 8%); --sidebar-ring: oklch(0.78 0.18 150);
+  --sidebar: oklch(0.135 0.006 165);
+  --sidebar-foreground: oklch(0.95 0.005 150);
+  --sidebar-primary: oklch(0.78 0.18 150);
+  --sidebar-primary-foreground: oklch(0.16 0.02 160);
+  --sidebar-accent: oklch(0.22 0.008 165);
+  --sidebar-accent-foreground: oklch(0.95 0.005 150);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.78 0.18 150);
 }
 
 /* BADGES E CARDS PASTÉIS MODERNOS */
@@ -241,20 +319,43 @@
     border-color: var(--color-border);
   }
 
-  html, body {
+  html,
+  body {
     max-width: 100vw;
     overflow-x: hidden;
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    background-image:
+      radial-gradient(circle at 12% 18%, rgba(194, 94, 56, 0.07), transparent 42%),
+      radial-gradient(circle at 88% 82%, rgba(59, 130, 246, 0.06), transparent 45%);
+    background-attachment: fixed;
   }
 
-  p, h1, h2, h3, h4, h5, h6, span, label, button, a {
+  p,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  span,
+  label,
+  button,
+  a {
     overflow-wrap: break-word;
   }
 
-  kbd { font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--color-border); background: var(--color-muted); color: var(--color-muted-foreground); }
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--color-border);
+    background: var(--color-muted);
+    color: var(--color-muted-foreground);
+  }
 }
 
 /* ========================================================================= */
@@ -296,6 +397,202 @@
   background-color: rgba(255, 255, 255, 0.35);
 }
 
-.google-auth { background: var(--google-bg); color: var(--google-fg); border-color: var(--google-border); }
-:root { --google-bg: oklch(1 0 0); --google-fg: oklch(0.239 0 0); --google-border: oklch(0.565 0.006 140); }
-.dark { --google-bg: oklch(0.188 0.002 280); --google-fg: oklch(0.916 0.002 130); --google-border: oklch(0.651 0.006 140); }
+.google-auth {
+  background: var(--google-bg);
+  color: var(--google-fg);
+  border-color: var(--google-border);
+}
+:root {
+  --google-bg: oklch(1 0 0);
+  --google-fg: oklch(0.239 0 0);
+  --google-border: oklch(0.565 0.006 140);
+}
+.dark {
+  --google-bg: oklch(0.188 0.002 280);
+  --google-fg: oklch(0.916 0.002 130);
+  --google-border: oklch(0.651 0.006 140);
+}
+
+@keyframes alliar-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes alliar-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.alliar-fade-up {
+  animation: alliar-fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.alliar-card-hover {
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s ease,
+    border-color 0.22s ease;
+}
+.alliar-card-hover:hover {
+  transform: translateY(-2px);
+}
+
+.alliar-btn-press {
+  transition:
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.14s ease;
+}
+.alliar-btn-press:active {
+  transform: scale(0.97);
+}
+
+/* ========================================================================= */
+/// VIBGYOR GRADIENT ACCENTS - cores vivas em gradientes sutis
+/* ========================================================================= */
+.vibrant-accent-1 {
+  background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 50%, #ff8c42 100%);
+}
+.vibrant-accent-2 {
+  background: linear-gradient(135deg, #4ecdc4 0%, #44a089 50%, #2a9d8f 100%);
+}
+.vibrant-accent-3 {
+  background: linear-gradient(135deg, #ffe66d 0%, #fd9644 50%, #f0932b 100%);
+}
+.vibrant-accent-4 {
+  background: linear-gradient(135deg, #a855f7 0%, #d946ef 50%, #ec4899 100%);
+}
+.vibrant-accent-5 {
+  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a78bfa 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vibrant-accent-1,
+  .vibrant-accent-2,
+  .vibrant-accent-3,
+  .vibrant-accent-4,
+  .vibrant-accent-5 {
+    background: none;
+  }
+}
+
+/* ========================================================================= */
+/// GEOMETRIC PATTERN OVERLAYS - formas geométricas sutis nos fundos
+/* ========================================================================= */
+.geometric-overlay {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(77, 124, 85, 0.18) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(59, 130, 246, 0.14) 0%, transparent 50%),
+    radial-gradient(circle at 70% 20%, rgba(245, 158, 11, 0.12) 0%, transparent 50%),
+    radial-gradient(circle at 30% 80%, rgba(168, 85, 247, 0.14) 0%, transparent 50%);
+}
+
+.dark .geometric-overlay {
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(77, 124, 85, 0.1) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(59, 130, 246, 0.08) 0%, transparent 50%),
+    radial-gradient(circle at 70% 20%, rgba(245, 158, 11, 0.06) 0%, transparent 50%),
+    radial-gradient(circle at 30% 80%, rgba(168, 85, 247, 0.08) 0%, transparent 50%);
+}
+
+/* ========================================================================= */
+/// 3D CARD EFFECTS - sombras e elevações mais profundas
+/* ========================================================================= */
+.card-3d {
+  transition:
+    transform 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 0.3s ease,
+    transform 0.2s ease;
+}
+.card-3d:hover {
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: 0 25px 50px -12px rgba(36, 58, 40, 0.15), 0 0 0 1px rgba(77, 124, 85, 0.1);
+}
+.dark .card-3d:hover {
+  box-shadow: 0 25px 50px -12px rgba(36, 58, 40, 0.3), 0 0 0 1px rgba(77, 124, 85, 0.2);
+}
+
+/* ========================================================================= */
+/// PULSE ANIMATION - para chamar atenção em botões ou indicadores
+/* ========================================================================= */
+@keyframes alliar-pulse-subtle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+.alliar-pulse-subtle {
+  animation: alliar-pulse-subtle 2s ease-in-out infinite both;
+}
+
+/* ========================================================================= */
+/// HOVER RIPPLE EFFECT em botões
+/* ========================================================================= */
+@keyframes alliar-ripple {
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+.alliar-ripple {
+  position: relative;
+  overflow: hidden;
+}
+.alliar-ripple::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(255,255,255,0.3) 0%, transparent 50%);
+  animation: alliar-ripple 0.6s ease-out forwards;
+  opacity: 0;
+}
+
+/* ========================================================================= */
+/// FOCUS STATE ENHANCED - acessibilidade com estilo
+/* ========================================================================= */
+.focus-visible-enhanced:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ========================================================================= */
+/// ANIMATED TEXT TRANSITIONS
+/* ========================================================================= */
+@keyframes alliar-text-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.alliar-text-slide {
+  animation: alliar-text-slide 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Reduced motion adjustments */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-pulse-subtle,
+  .alliar-ripple::after {
+    animation: none !important;
+  }
+  .card-3d:hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+}

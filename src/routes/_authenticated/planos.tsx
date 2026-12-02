@@ -227,4 +227,7 @@ function PlanosPage() {
   );
 }
 
-export default PlanosPage;
+export const Route = createFileRoute("/_authenticated/planos")({
+  head: () => seo("Planos", "Planos e preços do Alliar CRM."),
+  component: PlanosPage,
+});

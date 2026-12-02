@@ -14,6 +14,8 @@ import {
   Clock,
   Settings,
   Phone,
+  Facebook,
+  Instagram,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useApp } from "@/lib/store";
@@ -25,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/_authenticated/whatsapp")({
-  head: () => seo("Conexão WhatsApp", "Status da conexão do WhatsApp Business, automações ativas e disparos."),
+  head: () => seo("Canais de Mensagens", "WhatsApp, Instagram e Facebook integrados. Status das conexões e automações."),
   component: WhatsAppPage,
 });
 
@@ -52,8 +54,8 @@ function WhatsAppPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
-        title="Conexão WhatsApp"
-        sub="Canal oficial do WhatsApp Business, linha de atendimento e automações ativas."
+        title="Canais de Mensagens"
+        sub="WhatsApp, Instagram e Facebook em um só lugar. Configure conexões e automações."
       />
 
       {/* Card 1: Linha de Atendimento Configurada */}
@@ -122,7 +124,42 @@ function WhatsAppPage() {
         </div>
       </section>
 
-      {/* Card 2: Automações ativas de WhatsApp */}
+      {/* Card 2: Canais Multicanal */}
+      <section className="rounded-xl border bg-card p-6 shadow-sm space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-base">Instagram e Facebook</h2>
+            <p className="text-xs text-muted-foreground">Canais integrados à Caixa de Entrada Multicanal.</p>
+          </div>
+          <Button asChild variant="outline" size="sm" className="text-xs">
+            <Link to="/inbox">Abrir Conversas</Link>
+          </Button>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Instagram className="h-4 w-4 text-pink-500" /> Instagram Direct
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Receba e responda DMs no mesmo inbox. Requer integração Meta/Instagram configurada na Central de Integrações.
+            </p>
+            <div className="text-[11px] text-muted-foreground">Status: aguardando configuração da integração</div>
+          </div>
+
+          <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Facebook className="h-4 w-4 text-blue-500" /> Facebook Messenger
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Receba e responda mensagens da Página no mesmo inbox. Requer integração Meta/Facebook configurada na Central de Integrações.
+            </p>
+            <div className="text-[11px] text-muted-foreground">Status: aguardando configuração da integração</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Card 3: Automações ativas de WhatsApp */}
       <section className="rounded-xl border bg-card p-6 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold text-base">Automações Ativas de WhatsApp</h2>

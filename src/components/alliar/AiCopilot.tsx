@@ -431,46 +431,54 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
     const errors: string[] = [];
     const imageUrls = attachments.flatMap((a) => a.imageDataUrls ?? []).slice(0, 4);
 
-    if (userKeys.geminiKey) {
-      try {
-        const contents = history.map((m, idx) => {
-          const isLastUser = idx === history.length - 1 && m.role === "user";
-          const parts: any[] = [{ text: m.content }];
-          if (isLastUser && imageUrls.length) {
-            for (const url of imageUrls) {
-              const parsed = parseDataUrl(url);
-              if (parsed) {
-                parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
-              }
+    if (userKeys.geminiKey?.trim()) {
+      const geminiKey = userKeys.geminiKey.trim();
+      // Gemini exige que o histórico comece com role "user"
+      const geminiHistory = history.filter((m, idx) => !(idx === 0 && m.role === "assistant"));
+      const contents = (geminiHistory.length ? geminiHistory : history).map((m, idx, arr) => {
+        const isLastUser = idx === arr.length - 1 && m.role === "user";
+        const parts: any[] = [{ text: m.content }];
+        if (isLastUser && imageUrls.length) {
+          for (const url of imageUrls) {
+            const parsed = parseDataUrl(url);
+            if (parsed) {
+              parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
             }
           }
-          return { role: m.role === "assistant" ? "model" : "user", parts };
-        });
-
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(userKeys.geminiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents,
-              generationConfig: { temperature: 0.35 },
-            }),
-          },
-        );
-        if (res.ok) {
-          const data = (await res.json()) as {
-            candidates?: { content?: { parts?: { text?: string }[] } }[];
-          };
-          const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (reply) return { text: reply, provider: "Google Gemini" };
-          errors.push("Gemini retornou resposta vazia.");
-        } else {
-          errors.push(`Gemini HTTP ${res.status}`);
         }
-      } catch (e) {
-        errors.push(`Gemini: ${e instanceof Error ? e.message : "erro de rede"}`);
+        return { role: m.role === "assistant" ? "model" : "user", parts };
+      });
+
+      for (const geminiModel of ["gemini-2.0-flash", "gemini-1.5-flash"]) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents,
+                generationConfig: { temperature: 0.35 },
+              }),
+            },
+          );
+          if (res.ok) {
+            const data = (await res.json()) as {
+              candidates?: { content?: { parts?: { text?: string }[] } }[];
+            };
+            const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (reply) return { text: reply, provider: `Google Gemini (${geminiModel})` };
+            errors.push(`Gemini (${geminiModel}) retornou resposta vazia.`);
+          } else {
+            errors.push(`Gemini (${geminiModel}) HTTP ${res.status}`);
+            if (res.status === 400 || res.status === 404) continue;
+            break;
+          }
+        } catch (e) {
+          errors.push(`Gemini (${geminiModel}): ${e instanceof Error ? e.message : "erro de rede"}`);
+          break;
+        }
       }
     }
 
@@ -517,15 +525,16 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
       }
     }
 
-    if (userKeys.groqKey) {
-      const groqModels = ["openai/gpt-oss-20b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+    if (userKeys.groqKey?.trim()) {
+      const groqKey = userKeys.groqKey.trim();
+      const groqModels = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b"];
       for (const groqModel of groqModels) {
         try {
           const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${userKeys.groqKey}`,
+              Authorization: `Bearer ${groqKey}`,
             },
             body: JSON.stringify({
               model: groqModel,
@@ -542,7 +551,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
             errors.push(`Groq (${groqModel}) retornou resposta vazia.`);
           } else {
             errors.push(`Groq (${groqModel}) HTTP ${res.status}`);
-            if (res.status === 404) continue;
+            if (res.status === 400 || res.status === 404) continue;
             break;
           }
         } catch (e) {

@@ -57,7 +57,7 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
     return unproject(left + e.clientX - r.left, top + e.clientY - r.top, view.z);
   };
 
-  const tiles: { key: string; x: number; y: number; url: string }[] = [];
+  const tiles: { key: string; x: number; y: number; url: string; fallbackUrl: string }[] = [];
   const n = 2 ** view.z;
   for (let tx = Math.floor(left / TILE); tx <= Math.floor((left + size.w) / TILE); tx++)
     for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + size.h) / TILE); ty++) {
@@ -65,9 +65,12 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
       const wx = ((tx % n) + n) % n;
       const sub = ["a", "b", "c", "d"][Math.abs(tx + ty) % 4];
       const tileUrl = tileProvider === "carto"
-        ? `https://${sub}.basemaps.cartocdn.com/light_all/${view.z}/${wx}/${ty}.png`
-        : `https://${sub}.tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
-      tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: tileUrl });
+        ? `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${view.z}/${wx}/${ty}.png`
+        : `https://tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
+      const fallbackUrl = tileProvider === "carto"
+        ? `https://tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`
+        : `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${view.z}/${wx}/${ty}.png`;
+      tiles.push({ key: `${view.z}/${tx}/${ty}`, x: tx * TILE - left, y: ty * TILE - top, url: tileUrl, fallbackUrl });
     }
 
   const onDown = (e: React.PointerEvent) => {
@@ -113,7 +116,13 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
             draggable={false}
             referrerPolicy="no-referrer-when-downgrade"
             onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.opacity = "0";
+              const img = e.currentTarget as HTMLImageElement;
+              if (!img.dataset["retried"]) {
+                img.dataset["retried"] = "1";
+                img.src = t.fallbackUrl;
+                return;
+              }
+              img.style.opacity = "0";
               onTileError?.();
             }}
             className="absolute max-w-none pointer-events-none select-none"

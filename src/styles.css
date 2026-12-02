@@ -317,6 +317,7 @@ html[data-theme="mint-glass"] body {
 @layer base {
   * {
     border-color: var(--color-border);
+    box-sizing: border-box;
   }
 
   html,
@@ -327,10 +328,13 @@ html[data-theme="mint-glass"] body {
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     background-image:
       radial-gradient(circle at 12% 18%, rgba(194, 94, 56, 0.07), transparent 42%),
       radial-gradient(circle at 88% 82%, rgba(59, 130, 246, 0.06), transparent 45%);
     background-attachment: fixed;
+    -webkit-tap-highlight-color: transparent;
   }
 
   p,

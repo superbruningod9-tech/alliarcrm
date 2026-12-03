@@ -167,13 +167,39 @@ try {
       const totalTokens = (tokens.input ?? 0) + (tokens.output ?? 0);
       const cost = estimateCostUsd(result.provider ?? provider, result.model ?? model, tokens.input, tokens.output);
       
-      // Track tool usage mentions in the response
+      // Track tool usage mentions in the response + persist to Supabase
       const mentionedTools = extractToolMentions(result.text ?? "");
+      const executionStart = Date.now();
       mentionedTools.forEach(tool => {
         trackToolUsage(data.task ?? "copilot", tool, true);
       });
       
-      // Log de analytics (poderia ser enviado ao Supabase para dashboard)
+      // Persistir log de tool usage no Supabase
+      if (mentionedTools.length > 0 && tenantId && userId) {
+        const toolExecutionTime = Date.now() - executionStart;
+        const toolLogs = mentionedTools.map(tool => ({
+          tenant_id: tenantId,
+          user_id: userId,
+          request_id: requestId,
+          task: data.task ?? "copilot",
+          tool_name: tool,
+          success: true,
+          execution_time_ms: toolExecutionTime,
+          created_at: new Date().toISOString(),
+        }));
+        
+        // Insere cada tool mencionada como um registro separado
+        for (const log of toolLogs) {
+          await sb
+            .from("ai_tool_usage_logs")
+            .insert(log)
+            .select()
+            .single()
+            .catch(() => {/* Ignore insert errors for analytics */});
+        }
+      }
+      
+      // Log de analytics para debug (canal opcional)
       if (mentionedTools.length > 0) {
         console.log(`[IA Analytics] Task ${data.task}: tools mentioned - ${mentionedTools.join(", ")}`);
       }

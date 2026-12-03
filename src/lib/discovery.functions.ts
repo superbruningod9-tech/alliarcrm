@@ -2,15 +2,48 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import {
-  bboxFromCircle, bboxFromPolygon, expandNiches, mergeRecords, lookupCnpj,
-  parseBulkList, pointInPolygon, isSafePublicUrl, type MasterLead, type RawRecord, type BBox, type LatLng, type Cell,
-  type PhoneInfo, type SourceName, type FiscalProfile, type UpdateReport, type LeadUpdateStatus,
-  searchGooglePlacesMultiQuadrant, discoverWebPresence, calculateLeadScores,
-  enrichSingleLead, enrichLeadsBatch, calculateCompleteness, buildContactChannels, buildFieldProvenance,
-  smartMergeLeads, refreshSingleLeadData, mergeSingleLeadUpdate,
+  bboxFromCircle,
+  bboxFromPolygon,
+  expandNiches,
+  mergeRecords,
+  lookupCnpj,
+  parseBulkList,
+  pointInPolygon,
+  isSafePublicUrl,
+  type MasterLead,
+  type RawRecord,
+  type BBox,
+  type LatLng,
+  type Cell,
+  type PhoneInfo,
+  type SourceName,
+  type FiscalProfile,
+  type UpdateReport,
+  type LeadUpdateStatus,
+  searchGooglePlacesMultiQuadrant,
+  discoverWebPresence,
+  calculateLeadScores,
+  enrichSingleLead,
+  enrichLeadsBatch,
+  calculateCompleteness,
+  buildContactChannels,
+  buildFieldProvenance,
+  smartMergeLeads,
+  refreshSingleLeadData,
+  mergeSingleLeadUpdate,
+  dedupeLeads,
+  identifyEnterpriseNetworks,
+  diversifyLeads,
+  mergePhones,
 } from "./discovery";
 import { lookupCnpjBatch } from "./discovery/receita";
-import { searchAllOSM, searchNominatim, getAdministrativeBoundary, type AdminBoundary } from "./discovery/osm";
+import {
+  searchAllOSM,
+  searchNominatim,
+  getAdministrativeBoundary,
+  listCityNeighborhoods,
+  type AdminBoundary,
+} from "./discovery/osm";
 import { crawlSite } from "./discovery/crawler";
 
 const latlng = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
@@ -21,30 +54,53 @@ const areaInput = z.object({
   city: z.string().optional(),
   state: z.string().optional(),
   neighborhood: z.string().optional(),
-  area: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("circle"), center: latlng, radiusKm: z.number().min(0.2).max(100) }),
-    z.object({ type: z.literal("polygon"), points: z.array(latlng).min(3).max(200) }),
-    z.object({ type: z.literal("bbox"), latMin: z.number(), lngMin: z.number(), latMax: z.number(), lngMax: z.number() }),
-    z.object({ type: z.literal("city"), city: z.string(), state: z.string().optional() }),
-    z.object({ type: z.literal("neighborhood"), city: z.string(), neighborhood: z.string(), state: z.string().optional() }),
-  ]).optional(),
+  area: z
+    .discriminatedUnion("type", [
+      z.object({
+        type: z.literal("circle"),
+        center: latlng,
+        radiusKm: z.number().min(0.2).max(100),
+      }),
+      z.object({ type: z.literal("polygon"), points: z.array(latlng).min(3).max(200) }),
+      z.object({
+        type: z.literal("bbox"),
+        latMin: z.number(),
+        lngMin: z.number(),
+        latMax: z.number(),
+        lngMax: z.number(),
+      }),
+      z.object({ type: z.literal("city"), city: z.string(), state: z.string().optional() }),
+      z.object({
+        type: z.literal("neighborhood"),
+        city: z.string(),
+        neighborhood: z.string(),
+        state: z.string().optional(),
+      }),
+    ])
+    .optional(),
   enrich: z.boolean().default(false),
   googlePlacesKey: z.string().optional(),
   /** Autorização explícita do usuário para usar provedores pagos (cobrança por consulta). */
   allowPaid: z.boolean().default(false),
   /** Termos adicionais sugeridos pela IA (sinônimos/especialidades do mesmo segmento). */
   extraTerms: z.array(z.string().trim().min(1).max(120)).max(40).optional(),
-  cursor: z.object({
-    pendingCells: z.array(z.object({
-      id: z.string(),
-      depth: z.number(),
-      latMin: z.number(),
-      latMax: z.number(),
-      lngMin: z.number(),
-      lngMax: z.number(),
-    })).optional(),
-    completedCellIds: z.array(z.string()).optional(),
-  }).optional(),
+  cursor: z
+    .object({
+      pendingCells: z
+        .array(
+          z.object({
+            id: z.string(),
+            depth: z.number(),
+            latMin: z.number(),
+            latMax: z.number(),
+            lngMin: z.number(),
+            lngMax: z.number(),
+          }),
+        )
+        .optional(),
+      completedCellIds: z.array(z.string()).optional(),
+    })
+    .optional(),
 });
 
 function safeDecryptKey(ciphertext: string): string {
@@ -62,12 +118,13 @@ function safeDecryptKey(ciphertext: string): string {
  * (b2b_connections.provider = "google_places").
  */
 async function resolveGoogleKey(context: any, fallbackKey?: string): Promise<string> {
-  const key =
-    (fallbackKey ||
-      process.env.GOOGLE_PLACES_API_KEY ||
-      process.env.VITE_GOOGLE_PLACES_API_KEY ||
-      process.env.GOOGLE_MAPS_API_KEY ||
-      "").trim();
+  const key = (
+    fallbackKey ||
+    process.env.GOOGLE_PLACES_API_KEY ||
+    process.env.VITE_GOOGLE_PLACES_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    ""
+  ).trim();
   if (key) return key;
   try {
     const sb = context?.supabase;
@@ -90,7 +147,10 @@ async function resolveGoogleKey(context: any, fallbackKey?: string): Promise<str
 }
 
 /** Chaves de provedores opcionais: apenas no backend, nunca vindas do frontend. */
-async function resolveOptionalPaidKey(context: any, provider: "serper" | "firecrawl"): Promise<string> {
+async function resolveOptionalPaidKey(
+  context: any,
+  provider: "serper" | "firecrawl",
+): Promise<string> {
   try {
     const sb = context?.supabase;
     const uid = context?.userId;
@@ -123,10 +183,15 @@ export interface DiscoverAreaStats {
     receita: number;
     serper?: number;
     firecrawl?: number;
+    nominatim?: number;
   };
   hasGoogleKey: boolean;
   paidUsed?: boolean;
-}
+  serperCredits?: number | null;
+  serperCreditWarning?: string | null;
+  termsUsed?: string[];
+  neighborhoodsSearched?: number;
+  estimatedSerperCalls?: number;
 
 export interface DiscoverAreaResult {
   leads: MasterLead[];
@@ -155,12 +220,12 @@ const CITIES_COORDS: Record<string, { lat: number; lng: number }> = {
   "São Paulo": { lat: -23.5505, lng: -46.6333 },
   "Rio de Janeiro": { lat: -22.9068, lng: -43.1729 },
   "Belo Horizonte": { lat: -19.9167, lng: -43.9345 },
-  "Curitiba": { lat: -25.4284, lng: -49.2733 },
-  "Brasília": { lat: -15.7939, lng: -47.8828 },
-  "Salvador": { lat: -12.9777, lng: -38.5016 },
-  "Fortaleza": { lat: -3.7319, lng: -38.5267 },
-  "Recife": { lat: -8.0476, lng: -34.877 },
-  "Goiânia": { lat: -16.6869, lng: -49.2648 },
+  Curitiba: { lat: -25.4284, lng: -49.2733 },
+  Brasília: { lat: -15.7939, lng: -47.8828 },
+  Salvador: { lat: -12.9777, lng: -38.5016 },
+  Fortaleza: { lat: -3.7319, lng: -38.5267 },
+  Recife: { lat: -8.0476, lng: -34.877 },
+  Goiânia: { lat: -16.6869, lng: -49.2648 },
 };
 
 function detectCityFromCoords(coords?: { lat: number; lng: number }): string {
@@ -176,7 +241,7 @@ function detectCityFromCoords(coords?: { lat: number; lng: number }): string {
 async function fetchGooglePlacesDirect(
   keyword: string,
   city: string,
-  apiKey: string
+  apiKey: string,
 ): Promise<RawRecord[]> {
   try {
     const query = `${keyword} em ${city} Brasil`;
@@ -212,12 +277,16 @@ export const discoverArea = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => areaInput.parse(input))
   .handler(async ({ data, context }): Promise<DiscoverAreaResult> => {
-    const niche = data.expand ? expandNiches(data.niches) : { label: data.niches.join(", "), synonyms: data.niches, osm: [] as string[] };
-    const keywords = Array.from(new Set([...data.niches, ...niche.synonyms, ...(data.extraTerms ?? []).slice(0, 16)]));
+    const niche = data.expand
+      ? expandNiches(data.niches)
+      : { label: data.niches.join(", "), synonyms: data.niches, osm: [] as string[] };
+    const keywords = Array.from(
+      new Set([...data.niches, ...niche.synonyms, ...(data.extraTerms ?? []).slice(0, 16)]),
+    );
 
     // 1. Resolução de Bounding Box e Limites Administrativos Reais (Cidade inteira, Bairro, Raio ou Polígono)
     let city = data.city;
-    let state = data.state;
+    const state = data.state;
     let neighborhood = data.neighborhood;
     let bbox: BBox;
     let poly: { lat: number; lng: number }[] | null = null;
@@ -237,8 +306,10 @@ export const discoverArea = createServerFn({ method: "POST" })
         bbox = bboxFromCircle(center, 25);
       }
     } else if (reqMode === "neighborhood" || data.area?.type === "neighborhood") {
-      const cityName = (data.area?.type === "neighborhood" ? data.area.city : city) || "Porto Alegre";
-      const neighName = (data.area?.type === "neighborhood" ? data.area.neighborhood : neighborhood) || "";
+      const cityName =
+        (data.area?.type === "neighborhood" ? data.area.city : city) || "Porto Alegre";
+      const neighName =
+        (data.area?.type === "neighborhood" ? data.area.neighborhood : neighborhood) || "";
       city = cityName;
       neighborhood = neighName;
       adminBoundary = await getAdministrativeBoundary(cityName, state, neighName);
@@ -258,7 +329,11 @@ export const discoverArea = createServerFn({ method: "POST" })
       if (!city) city = detectCityFromCoords(data.area.center);
     } else if (data.area?.type === "bbox") {
       bbox = data.area;
-      if (!city) city = detectCityFromCoords({ lat: (bbox.latMin + bbox.latMax) / 2, lng: (bbox.lngMin + bbox.lngMax) / 2 });
+      if (!city)
+        city = detectCityFromCoords({
+          lat: (bbox.latMin + bbox.latMax) / 2,
+          lng: (bbox.lngMin + bbox.lngMax) / 2,
+        });
     } else {
       const cityName = city || "Porto Alegre";
       adminBoundary = await getAdministrativeBoundary(cityName, state);
@@ -278,7 +353,8 @@ export const discoverArea = createServerFn({ method: "POST" })
     const completedCellIds = data.cursor?.completedCellIds;
 
     // 3. Resolução da chave da Google Places API (Environment -> Input -> Banco Supabase)
-    let resolvedGoogleKey = data.googlePlacesKey?.trim() ||
+    let resolvedGoogleKey =
+      data.googlePlacesKey?.trim() ||
       process.env.GOOGLE_PLACES_API_KEY ||
       process.env.VITE_GOOGLE_PLACES_API_KEY ||
       process.env.GOOGLE_MAPS_API_KEY ||
@@ -311,10 +387,13 @@ export const discoverArea = createServerFn({ method: "POST" })
           resolvedGoogleKey,
           300,
           initialQueue,
-          completedCellIds
+          completedCellIds,
         );
       } catch (err) {
-        console.warn("[Discovery] Erro ao buscar no Google Places:", err instanceof Error ? err.message : err);
+        console.warn(
+          "[Discovery] Erro ao buscar no Google Places:",
+          err instanceof Error ? err.message : err,
+        );
       }
     }
 
@@ -328,23 +407,70 @@ export const discoverArea = createServerFn({ method: "POST" })
         city,
         300,
         initialQueue,
-        completedCellIds
+        completedCellIds,
       );
     } catch (e) {
       console.warn("[Discovery] Falha no OSM:", e instanceof Error ? e.message : e);
     }
 
+    // 5b. Nominatim (gratuito) - complemento importante quando Overpass falha ou retorna pouco
+    let nominatimRecords: any[] = [];
+    try {
+      const nomQueries = Array.from(new Set([keywords[0], keywords[1], niche.label].filter(Boolean))).slice(0, 2);
+      for (const q of nomQueries) {
+        const found = await searchNominatim(String(q), city, bbox, 40);
+        nominatimRecords.push(...found);
+      }
+    } catch (e) {
+      console.warn("[Discovery] Falha no Nominatim:", e instanceof Error ? e.message : e);
+    }
+
     // 5.1 Provedores pagos OPCIONAIS — somente com autorização explícita e chave salva no backend
     let serperRecords: any[] = [];
-    let firecrawlRecords: any[] = [];
+    const firecrawlRecords: any[] = [];
+    let serperCredits: number | null = null;
+    let serperCreditWarning: string | null = null;
     if (data.allowPaid) {
       const serperKey = await resolveOptionalPaidKey(context, "serper");
       if (serperKey) {
         try {
-          const { searchSerper } = await import("./discovery/paid-providers.server");
-          serperRecords = await searchSerper(`${keywords.slice(0, 2).join(" ")} em ${city}`, serperKey, city, 10);
+          const { searchSerperMaps, getSerperAccount } =
+            await import("./discovery/paid-providers.server");
+          const account = await getSerperAccount(serperKey);
+          if (account.ok && typeof account.credits === "number") {
+            serperCredits = account.credits;
+            if (account.credits <= 0) {
+              serperCreditWarning =
+                "Sua chave Serper está sem créditos. Recarregue em serper.dev para continuar usando o Google Maps via Serper.";
+            } else if (account.credits <= 20) {
+              serperCreditWarning = `Créditos Serper baixos: ${account.credits} restantes. Cada busca consome créditos; recarregue em serper.dev para não interromper a prospecção.`;
+            }
+          } else if (!account.ok) {
+            serperCreditWarning = account.error || "Não foi possível verificar saldo Serper.";
+          }
+
+          if (!serperCreditWarning || !/sem créditos/i.test(serperCreditWarning)) {
+            const q =
+              `${keywords.slice(0, 2).join(" ")} em ${city}${neighborhood ? ` ${neighborhood}` : ""}`.slice(
+                0,
+                200,
+              );
+            const center =
+              (adminBoundary as any)?.center ||
+              (bbox
+                ? { lat: (bbox.latMin + bbox.latMax) / 2, lng: (bbox.lngMin + bbox.lngMax) / 2 }
+                : null);
+            const maps = await searchSerperMaps(q, serperKey, city, {
+              lat: center?.lat,
+              lng: center?.lng,
+              limit: 20,
+            });
+            serperRecords = maps;
+          }
         } catch (err) {
           console.warn("[Discovery] Falha no Serper:", err instanceof Error ? err.message : err);
+          serperCreditWarning =
+            serperCreditWarning || "Falha ao consultar Serper. Verifique a chave e os créditos.";
         }
       }
       const firecrawlKey = await resolveOptionalPaidKey(context, "firecrawl");
@@ -352,12 +478,23 @@ export const discoverArea = createServerFn({ method: "POST" })
         try {
           const { scrapeWithFirecrawl } = await import("./discovery/paid-providers.server");
           const candidates = [...osmRecords, ...placesRecords, ...serperRecords];
-          const urls = [...new Set(candidates.map((r) => r.website).filter((u): u is string => typeof u === "string" && u.length > 0))].slice(0, 2);
+          const urls = [
+            ...new Set(
+              candidates
+                .map((r) => r.website)
+                .filter((u): u is string => typeof u === "string" && u.length > 0),
+            ),
+          ].slice(0, 3);
           for (const url of urls) {
             const scraped = await scrapeWithFirecrawl(url, firecrawlKey);
             if (!scraped) continue;
             const owner = candidates.find((r) => r.website === url);
-            firecrawlRecords.push({ ...scraped.record, name: owner?.name ?? new URL(url).hostname, city, siteDiagnosis: scraped.diagnosis });
+            firecrawlRecords.push({
+              ...scraped.record,
+              name: owner?.name ?? new URL(url).hostname,
+              city,
+              siteDiagnosis: scraped.diagnosis,
+            });
           }
         } catch (err) {
           console.warn("[Discovery] Falha no Firecrawl:", err instanceof Error ? err.message : err);
@@ -368,7 +505,9 @@ export const discoverArea = createServerFn({ method: "POST" })
     // 6. Busca Complementar por Categoria Relacionada quando a primeira passagem tiver baixo retorno (< 25 itens)
     if (placesRecords.length + osmRecords.length < 25 && niche.relatedCategories?.length) {
       const fallbackCategories = niche.relatedCategories.slice(0, 2);
-      console.log(`[Discovery] Baixo retorno inicial (${placesRecords.length + osmRecords.length}). Disparando busca complementar por categorias relacionadas: ${fallbackCategories.join(", ")}`);
+      console.log(
+        `[Discovery] Baixo retorno inicial (${placesRecords.length + osmRecords.length}). Disparando busca complementar por categorias relacionadas: ${fallbackCategories.join(", ")}`,
+      );
 
       if (resolvedGoogleKey) {
         try {
@@ -379,10 +518,10 @@ export const discoverArea = createServerFn({ method: "POST" })
             resolvedGoogleKey,
             100,
             initialQueue,
-            completedCellIds
+            completedCellIds,
           );
           placesRecords.push(...extraPlaces);
-        } catch {}
+        } catch { /* ignore */ }
       } else {
         try {
           const extraOSM = await searchAllOSM(
@@ -392,10 +531,10 @@ export const discoverArea = createServerFn({ method: "POST" })
             city,
             100,
             initialQueue,
-            completedCellIds
+            completedCellIds,
           );
           osmRecords.push(...extraOSM);
-        } catch {}
+        } catch { /* ignore */ }
       }
     }
 
@@ -426,14 +565,16 @@ export const discoverArea = createServerFn({ method: "POST" })
               rec.emails = web.emails;
             }
             if (updated) webEnrichedCount++;
-          } catch {}
-        })
+          } catch { /* ignore */ }
+        }),
       );
     }
 
     // 8. Consulta BrasilAPI / Receita Federal em lote paralelo controlado para todos os CNPJs descobertos
     const fiscalRecords: RawRecord[] = [];
-    const cnpjs = Array.from(new Set([...osmRecords, ...placesRecords].map((r) => r.cnpj).filter(Boolean)));
+    const cnpjs = Array.from(
+      new Set([...osmRecords, ...placesRecords].map((r) => r.cnpj).filter(Boolean)),
+    );
     if (cnpjs.length > 0) {
       try {
         const batchFiscal = await lookupCnpjBatch(cnpjs as string[], 100, 3);
@@ -452,25 +593,33 @@ export const discoverArea = createServerFn({ method: "POST" })
 
     // 9. Log obrigatório no console do servidor
     console.log(
-      `[Discovery] Busca "${keywords.slice(0, 2).join(", ")}" em ${city}${neighborhood ? ` (${neighborhood})` : ""}: OSM=${osmRecords.length}, GooglePlaces=${placesRecords.length}, WebPresenca=${webEnrichedCount}, BrasilAPI=${fiscalRecords.length} (GoogleKeyAtiva: ${Boolean(resolvedGoogleKey)})`
+      `[Discovery] Busca "${keywords.slice(0, 2).join(", ")}" em ${city}${neighborhood ? ` (${neighborhood})` : ""}: OSM=${osmRecords.length}, Nominatim=${nominatimRecords.length}, GooglePlaces=${placesRecords.length}, WebPresenca=${webEnrichedCount}, BrasilAPI=${fiscalRecords.length} (GoogleKeyAtiva: ${Boolean(resolvedGoogleKey)})`,
     );
 
     // 10. Filtragem por polígono (se desenhado ou limite administrativo) e fusão com deduplicação, identidade de redes e diversidade
-    const allRaw = [...osmRecords, ...placesRecords, ...fiscalRecords, ...serperRecords, ...firecrawlRecords].filter(
-      (r) => !poly || r.lat == null || r.lng == null || pointInPolygon({ lat: r.lat, lng: r.lng }, poly)
+    const allRaw = [
+      ...osmRecords,
+      ...nominatimRecords,
+      ...placesRecords,
+      ...fiscalRecords,
+      ...serperRecords,
+      ...firecrawlRecords,
+    ].filter(
+      (r) =>
+        !poly || r.lat == null || r.lng == null || pointInPolygon({ lat: r.lat, lng: r.lng }, poly),
     );
 
     const merged = mergeRecords(allRaw);
     let leads = merged.map((l) =>
-      calculateLeadScores(l, keywords, niche.relatedCategories || [], niche.cnaes || [])
+      calculateLeadScores(l, keywords, niche.relatedCategories || [], niche.cnaes || []),
     );
 
     // Enriquecimento estruturado inicial ou cálculo de completude para todos os leads encontrados
     if (data.enrich && leads.length > 0) {
       try {
         leads = await enrichLeadsBatch(leads, {
-          concurrency: 5,
-          delayMs: 80,
+          concurrency: 3,
+          delayMs: 200,
           googleKey: resolvedGoogleKey,
         });
       } catch (err) {
@@ -490,23 +639,21 @@ export const discoverArea = createServerFn({ method: "POST" })
       });
     }
 
-    // Limite ampliado para 600 (o dobro) para exibir mais empresas na mesma área de busca.
-    leads = leads.slice(0, 600);
+    leads = leads.slice(0, 300);
 
     // 11. Agregação do cursor para continuidade da varredura
-    const nextPending = [
-      ...(placesRecords.pendingCells || []),
-      ...(osmRecords.pendingCells || []),
-    ];
+    const nextPending = [...(placesRecords.pendingCells || []), ...(osmRecords.pendingCells || [])];
     const pendingMap = new Map<string, Cell>();
     for (const c of nextPending) {
       if (!pendingMap.has(c.id)) pendingMap.set(c.id, c);
     }
-    const nextCompleted = Array.from(new Set([
-      ...(completedCellIds || []),
-      ...(placesRecords.completedCellIds || []),
-      ...(osmRecords.completedCellIds || []),
-    ]));
+    const nextCompleted = Array.from(
+      new Set([
+        ...(completedCellIds || []),
+        ...(placesRecords.completedCellIds || []),
+        ...(osmRecords.completedCellIds || []),
+      ]),
+    );
 
     const duplicatesIgnored = Math.max(0, allRaw.length - leads.length);
 
@@ -530,24 +677,32 @@ export const discoverArea = createServerFn({ method: "POST" })
           receita: fiscalRecords.length,
           serper: serperRecords.length,
           firecrawl: firecrawlRecords.length,
+          nominatim: nominatimRecords.length,
         },
         hasGoogleKey: Boolean(resolvedGoogleKey),
         paidUsed: Boolean(serperRecords.length || firecrawlRecords.length),
+        serperCredits: serperCredits ?? null,
+        serperCreditWarning: serperCreditWarning ?? null,
       },
       cursor: {
         pendingCells: Array.from(pendingMap.values()),
         completedCellIds: nextCompleted,
         hasMore: pendingMap.size > 0,
       },
-      boundary: adminBoundary ? {
-        name: adminBoundary.name,
-        city: adminBoundary.city,
-        state: adminBoundary.state,
-        neighborhood: adminBoundary.neighborhood,
-        bbox: adminBoundary.bbox,
-        center: adminBoundary.center,
-      } : undefined,
-      error: leads.length === 0 ? "Nenhuma empresa encontrada com os filtros informados. Tente um nicho mais amplo ou aumente o raio." : null,
+      boundary: adminBoundary
+        ? {
+            name: adminBoundary.name,
+            city: adminBoundary.city,
+            state: adminBoundary.state,
+            neighborhood: adminBoundary.neighborhood,
+            bbox: adminBoundary.bbox,
+            center: adminBoundary.center,
+          }
+        : undefined,
+      error:
+        leads.length === 0
+          ? "Nenhuma empresa encontrada com os filtros informados. Tente um nicho mais amplo ou aumente o raio."
+          : null,
     };
   });
 
@@ -564,103 +719,136 @@ export const multiCityInput = z.object({
 export const discoverMultiArea = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => multiCityInput.parse(input))
-  .handler(async ({ data, context }): Promise<{
-    leads: MasterLead[];
-    perCity: { city: string; count: number; error: string | null }[];
-    totalRaw: number;
-    totalUnique: number;
-    duplicatesIgnored: number;
-  }> => {
-    const perCity: { city: string; count: number; error: string | null }[] = [];
-    const allLeads: MasterLead[] = [];
-    const seen = new Set<string>();
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<{
+      leads: MasterLead[];
+      perCity: { city: string; count: number; error: string | null }[];
+      totalRaw: number;
+      totalUnique: number;
+      duplicatesIgnored: number;
+    }> => {
+      const perCity: { city: string; count: number; error: string | null }[] = [];
+      const allLeads: MasterLead[] = [];
+      const seen = new Set<string>();
 
-    // Concorrência controlada (máx 3 cidades em paralelo)
-    const concurrency = 3;
-    const queue = [...data.cities];
-    async function worker() {
-      while (queue.length) {
-        const city = queue.shift();
-        if (!city) break;
-        try {
-          const r = await discoverArea({
-            data: {
-              niches: data.niches,
-              expand: data.expand,
-              mode: "city",
-              city,
-              state: data.state,
-              area: { type: "city", city, state: data.state },
-              enrich: data.enrich,
-              googlePlacesKey: data.googlePlacesKey,
-            },
-          });
-          const cityLeads = (r.leads ?? []) as MasterLead[];
-          let added = 0;
-          for (const l of cityLeads) {
-            if (!seen.has(l.key)) {
-              seen.add(l.key);
-              allLeads.push(l);
-              added++;
+      // Concorrência controlada (máx 3 cidades em paralelo)
+      const concurrency = 3;
+      const queue = [...data.cities];
+      async function worker() {
+        while (queue.length) {
+          const city = queue.shift();
+          if (!city) break;
+          try {
+            const r = await discoverArea({
+              data: {
+                niches: data.niches,
+                expand: data.expand,
+                mode: "city",
+                city,
+                state: data.state,
+                area: { type: "city", city, state: data.state },
+                enrich: data.enrich,
+                googlePlacesKey: data.googlePlacesKey,
+              },
+            });
+            const cityLeads = (r.leads ?? []) as MasterLead[];
+            let added = 0;
+            for (const l of cityLeads) {
+              if (!seen.has(l.key)) {
+                seen.add(l.key);
+                allLeads.push(l);
+                added++;
+              }
             }
+            perCity.push({ city, count: added, error: r.error ?? null });
+          } catch (e) {
+            perCity.push({ city, count: 0, error: e instanceof Error ? e.message : "falha" });
           }
-          perCity.push({ city, count: added, error: r.error ?? null });
-        } catch (e) {
-          perCity.push({ city, count: 0, error: e instanceof Error ? e.message : "falha" });
         }
       }
-    }
-    await Promise.allSettled(Array.from({ length: Math.min(concurrency, data.cities.length) }, () => worker()));
+      await Promise.allSettled(
+        Array.from({ length: Math.min(concurrency, data.cities.length) }, () => worker()),
+      );
 
-    return {
-      leads: allLeads,
-      perCity,
-      totalRaw: allLeads.length + perCity.reduce((a, c) => a + (c.count === 0 ? 0 : 0), 0),
-      totalUnique: allLeads.length,
-      duplicatesIgnored: perCity.reduce((a, c) => a + c.count, 0) - allLeads.length,
-    };
-  });
+      return {
+        leads: allLeads,
+        perCity,
+        totalRaw: allLeads.length + perCity.reduce((a, c) => a + (c.count === 0 ? 0 : 0), 0),
+        totalUnique: allLeads.length,
+        duplicatesIgnored: perCity.reduce((a, c) => a + c.count, 0) - allLeads.length,
+      };
+    },
+  );
 export const discoverBulk = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => bulkInput.parse(input))
-  .handler(async ({ data }): Promise<{ leads: MasterLead[]; pendingNames: string[]; error: string | null }> => {
-    const entries = parseBulkList(data.text, 60);
-    const recs: RawRecord[] = [];
-    const pendingNames: string[] = [];
+  .inputValidator((input: unknown) =>
+    z.object({ text: z.string().max(60_000), city: z.string().optional() }).parse(input),
+  )
+  .handler(
+    async ({
+      data,
+    }): Promise<{ leads: MasterLead[]; pendingNames: string[]; error: string | null }> => {
+      const entries = parseBulkList(data.text, 60);
+      const recs: RawRecord[] = [];
+      const pendingNames: string[] = [];
 
-    await Promise.all(
-      entries.map(async (e) => {
-        if (e.kind === "cnpj") {
-          const f = await lookupCnpj(e.raw);
-          if (f) recs.push({ source: "receita", name: f.nomeFantasia || f.razaoSocial || e.raw, cnpj: f.cnpj, fiscal: f });
-        } else if (e.kind === "domain") {
-          const { record, diagnosis } = await crawlSite(e.raw);
-          recs.push({
-            ...(record as RawRecord),
-            source: "site",
-            name: e.raw.replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0]!,
-            website: record.website ?? e.raw,
-            siteDiagnosis: diagnosis,
-          });
-          if (record.cnpj) {
-            const f = await lookupCnpj(record.cnpj);
-            if (f) recs.push({ source: "receita", name: f.nomeFantasia || f.razaoSocial || e.raw, cnpj: f.cnpj, fiscal: f, website: record.website });
+      await Promise.all(
+        entries.map(async (e) => {
+          if (e.kind === "cnpj") {
+            const f = await lookupCnpj(e.raw);
+            if (f)
+              recs.push({
+                source: "receita",
+                name: f.nomeFantasia || f.razaoSocial || e.raw,
+                cnpj: f.cnpj,
+                fiscal: f,
+              });
+          } else if (e.kind === "domain") {
+            const { record, diagnosis } = await crawlSite(e.raw);
+            recs.push({
+              ...(record as RawRecord),
+              source: "site",
+              name: e.raw
+                .replace(/^https?:\/\//, "")
+                .replace(/^www\./, "")
+                .split("/")[0]!,
+              website: record.website ?? e.raw,
+              siteDiagnosis: diagnosis,
+            });
+            if (record.cnpj) {
+              const f = await lookupCnpj(record.cnpj);
+              if (f)
+                recs.push({
+                  source: "receita",
+                  name: f.nomeFantasia || f.razaoSocial || e.raw,
+                  cnpj: f.cnpj,
+                  fiscal: f,
+                  website: record.website,
+                });
+            }
+          } else {
+            // Busca síncrona direta do nome em vez de aguardar worker offline
+            try {
+              const nom = await searchNominatim(e.raw, data.city, undefined, 3);
+              if (nom.length > 0) recs.push(...nom);
+              else pendingNames.push(e.raw);
+            } catch {
+              pendingNames.push(e.raw);
+            }
           }
-        } else {
-          // Busca síncrona direta do nome em vez de aguardar worker offline
-          try {
-            const nom = await searchNominatim(e.raw, data.city, undefined, 3);
-            if (nom.length > 0) recs.push(...nom);
-            else pendingNames.push(e.raw);
-          } catch {
-            pendingNames.push(e.raw);
-          }
-        }
-      })
-    );
+        }),
+      );
 
-    return { leads: mergeRecords(recs).sort((a, b) => b.score - a.score), pendingNames, error: null };
-  });
+      return {
+        leads: mergeRecords(recs).sort((a, b) => b.score - a.score),
+        pendingNames,
+        error: null,
+      };
+    },
+  );
 
 /** Enriquecimento estruturado para um único lead (com crawler multi-rotas, CNPJ independente, proveniência e completude) */
 const enrichSingleInput = z.object({
@@ -715,7 +903,9 @@ export const enrichLeadSingle = createServerFn({ method: "POST" })
       googleKey: resolvedGoogleKey,
     });
 
-    const mergeResult = mergeSingleLeadUpdate(baseLead, enriched, { now: new Date().toISOString() });
+    const mergeResult = mergeSingleLeadUpdate(baseLead, enriched, {
+      now: new Date().toISOString(),
+    });
     const updated = mergeResult.fieldsComplemented > 0 || mergeResult.newContactsCount > 0;
 
     return {
@@ -727,7 +917,10 @@ export const enrichLeadSingle = createServerFn({ method: "POST" })
       fiscal: enriched.fiscal,
       siteDiagnosis: enriched.siteDiagnosis,
       phones: enriched.phones.map((p) => p.e164 || p.raw),
-      whatsapp: enriched.phones.find((p) => p.whatsappLikely)?.e164 || enriched.contactChannels?.whatsapp || null,
+      whatsapp:
+        enriched.phones.find((p) => p.whatsappLikely)?.e164 ||
+        enriched.contactChannels?.whatsapp ||
+        null,
       email: enriched.emails[0]?.value || enriched.contactChannels?.commercialEmail || null,
       socials: enriched.socials || {},
       qsa: enriched.fiscal?.socios?.[0]
@@ -789,138 +982,144 @@ const updateSearchInput = z.object({
 export const updateDiscoveredSearch = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => updateSearchInput.parse(input))
-  .handler(async ({ context, data }): Promise<{ leads: MasterLead[]; report: UpdateReport; error: string | null }> => {
-    const existing = data.existingLeads as MasterLead[];
-    const now = new Date().toISOString();
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<{ leads: MasterLead[]; report: UpdateReport; error: string | null }> => {
+      const existing = data.existingLeads as MasterLead[];
+      const now = new Date().toISOString();
 
-    if (data.mode === "data_only") {
-      let complementedFieldsCount = 0;
-      let newContactsCount = 0;
-      let updatedLeadsCount = 0;
-      let unchangedLeadsCount = 0;
-      let conflictsCount = 0;
-      const updatedNames: string[] = [];
-      const conflictNames: string[] = [];
+      if (data.mode === "data_only") {
+        let complementedFieldsCount = 0;
+        let newContactsCount = 0;
+        let updatedLeadsCount = 0;
+        let unchangedLeadsCount = 0;
+        let conflictsCount = 0;
+        const updatedNames: string[] = [];
+        const conflictNames: string[] = [];
 
-      // Reenriquece as empresas existentes em lote controlado
-      const resolvedGoogleKey = await resolveGoogleKey(context);
-      const freshlyEnriched = await enrichLeadsBatch(existing, {
-        concurrency: 3,
-        delayMs: 200,
-        forceRefresh: true,
-        googleKey: resolvedGoogleKey,
-      });
+        // Reenriquece as empresas existentes em lote controlado
+        const resolvedGoogleKey = await resolveGoogleKey(context);
+        const freshlyEnriched = await enrichLeadsBatch(existing, {
+          concurrency: 3,
+          delayMs: 200,
+          forceRefresh: true,
+          googleKey: resolvedGoogleKey,
+        });
 
-      const mergedLeads = existing.map((ex, idx) => {
-        const fresh = freshlyEnriched[idx] || freshlyEnriched.find((f) => f.key === ex.key);
-        if (!fresh) {
-          unchangedLeadsCount++;
-          return ex;
-        }
+        const mergedLeads = existing.map((ex, idx) => {
+          const fresh = freshlyEnriched[idx] || freshlyEnriched.find((f) => f.key === ex.key);
+          if (!fresh) {
+            unchangedLeadsCount++;
+            return ex;
+          }
 
-        const { updatedLead, fieldsComplemented, newContactsCount: newContacts, hasConflict } = mergeSingleLeadUpdate(
-          ex,
-          fresh,
-          { now }
-        );
+          const {
+            updatedLead,
+            fieldsComplemented,
+            newContactsCount: newContacts,
+            hasConflict,
+          } = mergeSingleLeadUpdate(ex, fresh, { now });
 
-        complementedFieldsCount += fieldsComplemented;
-        newContactsCount += newContacts;
+          complementedFieldsCount += fieldsComplemented;
+          newContactsCount += newContacts;
 
-        if (hasConflict) {
-          conflictsCount++;
-          conflictNames.push(updatedLead.name);
-        }
+          if (hasConflict) {
+            conflictsCount++;
+            conflictNames.push(updatedLead.name);
+          }
 
-        if (fieldsComplemented > 0 || newContacts > 0) {
-          updatedLeadsCount++;
-          updatedNames.push(updatedLead.name);
-        } else {
-          unchangedLeadsCount++;
-        }
+          if (fieldsComplemented > 0 || newContacts > 0) {
+            updatedLeadsCount++;
+            updatedNames.push(updatedLead.name);
+          } else {
+            unchangedLeadsCount++;
+          }
 
-        return updatedLead;
-      });
+          return updatedLead;
+        });
 
-      const report: UpdateReport = {
-        totalSearched: existing.length,
-        newLeadsCount: 0,
-        updatedLeadsCount,
-        unchangedLeadsCount,
-        newBranchesCount: 0,
-        newContactsCount,
-        complementedFieldsCount,
-        duplicatesAvoided: existing.length,
-        conflictsCount,
-        failedQueriesCount: 0,
-        mode: "data_only",
-        timestamp: now,
-        details: {
-          newLeadNames: [],
-          updatedLeadNames: updatedNames.slice(0, 10),
-          conflictLeadNames: conflictNames.slice(0, 10),
-        },
-      };
-
-      return { leads: mergedLeads, report, error: null };
-    }
-
-    // Modo full_discovery: Reexecuta a varredura geográfica e mescla com idempotência
-    if (!data.searchParams) {
-      return {
-        leads: existing,
-        report: {
-          totalSearched: 0,
+        const report: UpdateReport = {
+          totalSearched: existing.length,
           newLeadsCount: 0,
-          updatedLeadsCount: 0,
-          unchangedLeadsCount: existing.length,
+          updatedLeadsCount,
+          unchangedLeadsCount,
           newBranchesCount: 0,
-          newContactsCount: 0,
-          complementedFieldsCount: 0,
-          duplicatesAvoided: 0,
-          conflictsCount: 0,
-          failedQueriesCount: 1,
-          mode: "full_discovery",
+          newContactsCount,
+          complementedFieldsCount,
+          duplicatesAvoided: existing.length,
+          conflictsCount,
+          failedQueriesCount: 0,
+          mode: "data_only",
           timestamp: now,
-        },
-        error: "Parâmetros de busca são obrigatórios para atualização completa.",
-      };
-    }
+          details: {
+            newLeadNames: [],
+            updatedLeadNames: updatedNames.slice(0, 10),
+            conflictLeadNames: conflictNames.slice(0, 10),
+          },
+        };
 
-    try {
-      const r = await discoverArea({
-        data: data.searchParams,
-      });
+        return { leads: mergedLeads, report, error: null };
+      }
 
-      const incoming = r.leads || [];
-      const { mergedLeads, report } = smartMergeLeads(existing, incoming, {
-        preserveManual: true,
-        now,
-      });
+      // Modo full_discovery: Reexecuta a varredura geográfica e mescla com idempotência
+      if (!data.searchParams) {
+        return {
+          leads: existing,
+          report: {
+            totalSearched: 0,
+            newLeadsCount: 0,
+            updatedLeadsCount: 0,
+            unchangedLeadsCount: existing.length,
+            newBranchesCount: 0,
+            newContactsCount: 0,
+            complementedFieldsCount: 0,
+            duplicatesAvoided: 0,
+            conflictsCount: 0,
+            failedQueriesCount: 1,
+            mode: "full_discovery",
+            timestamp: now,
+          },
+          error: "Parâmetros de busca são obrigatórios para atualização completa.",
+        };
+      }
 
-      return { leads: mergedLeads, report, error: null };
-    } catch (err) {
-      console.error("[updateDiscoveredSearch] Erro ao reexecutar busca:", err);
-      return {
-        leads: existing,
-        report: {
-          totalSearched: 0,
-          newLeadsCount: 0,
-          updatedLeadsCount: 0,
-          unchangedLeadsCount: existing.length,
-          newBranchesCount: 0,
-          newContactsCount: 0,
-          complementedFieldsCount: 0,
-          duplicatesAvoided: 0,
-          conflictsCount: 0,
-          failedQueriesCount: 1,
-          mode: "full_discovery",
-          timestamp: now,
-        },
-        error: "Falha ao executar nova varredura das fontes.",
-      };
-    }
-  });
+      try {
+        const r = await discoverArea({
+          data: data.searchParams,
+        });
+
+        const incoming = r.leads || [];
+        const { mergedLeads, report } = smartMergeLeads(existing, incoming, {
+          preserveManual: true,
+          now,
+        });
+
+        return { leads: mergedLeads, report, error: null };
+      } catch (err) {
+        console.error("[updateDiscoveredSearch] Erro ao reexecutar busca:", err);
+        return {
+          leads: existing,
+          report: {
+            totalSearched: 0,
+            newLeadsCount: 0,
+            updatedLeadsCount: 0,
+            unchangedLeadsCount: existing.length,
+            newBranchesCount: 0,
+            newContactsCount: 0,
+            complementedFieldsCount: 0,
+            duplicatesAvoided: 0,
+            conflictsCount: 0,
+            failedQueriesCount: 1,
+            mode: "full_discovery",
+            timestamp: now,
+          },
+          error: "Falha ao executar nova varredura das fontes.",
+        };
+      }
+    },
+  );
 
 /** Atualização sob demanda de uma única empresa */
 const refreshSingleInput = z.object({
@@ -931,19 +1130,34 @@ const refreshSingleInput = z.object({
 export const refreshSingleBusiness = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => refreshSingleInput.parse(input))
-  .handler(async ({ context, data }): Promise<{ lead: MasterLead; updated: boolean; report: Partial<UpdateReport>; error: string | null }> => {
-    try {
-      const resolvedGoogleKey = await resolveGoogleKey(context);
-      const res = await refreshSingleLeadData(data.lead as MasterLead, {
-        forceRefresh: data.forceRefresh,
-        googleKey: resolvedGoogleKey,
-      });
-      return { lead: res.lead, updated: res.updated, report: res.report, error: null };
-    } catch (err) {
-      console.error("[refreshSingleBusiness] Erro:", err);
-      return { lead: data.lead, updated: false, report: {}, error: "Falha ao atualizar dados desta empresa." };
-    }
-  });
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<{
+      lead: MasterLead;
+      updated: boolean;
+      report: Partial<UpdateReport>;
+      error: string | null;
+    }> => {
+      try {
+        const resolvedGoogleKey = await resolveGoogleKey(context);
+        const res = await refreshSingleLeadData(data.lead as MasterLead, {
+          forceRefresh: data.forceRefresh,
+          googleKey: resolvedGoogleKey,
+        });
+        return { lead: res.lead, updated: res.updated, report: res.report, error: null };
+      } catch (err) {
+        console.error("[refreshSingleBusiness] Erro:", err);
+        return {
+          lead: data.lead,
+          updated: false,
+          report: {},
+          error: "Falha ao atualizar dados desta empresa.",
+        };
+      }
+    },
+  );
 
 /** Recupera os detalhes completos e persistidos de uma empresa no Supabase */
 const getSavedBusinessInput = z.object({
@@ -955,175 +1169,193 @@ const getSavedBusinessInput = z.object({
 export const getSavedBusinessDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => getSavedBusinessInput.parse(input))
-  .handler(async ({ context, data }): Promise<{ lead: MasterLead | null; error: string | null }> => {
-    const sb = context.supabase as any;
-    const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
-    if (!ok) return { lead: null, error: "Sem acesso a este tenant." };
+  .handler(
+    async ({ context, data }): Promise<{ lead: MasterLead | null; error: string | null }> => {
+      const sb = context.supabase as any;
+      const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
+      if (!ok) return { lead: null, error: "Sem acesso a este tenant." };
 
-    let query = sb.from("crm_businesses").select("*").eq("tenant_id", data.tenantId);
-    if (data.businessId) {
-      query = query.eq("id", data.businessId);
-    } else if (data.mergeKey) {
-      query = query.eq("merge_key", data.mergeKey);
-    } else {
-      return { lead: null, error: "businessId ou mergeKey deve ser fornecido." };
-    }
+      let query = sb.from("crm_businesses").select("*").eq("tenant_id", data.tenantId);
+      if (data.businessId) {
+        query = query.eq("id", data.businessId);
+      } else if (data.mergeKey) {
+        query = query.eq("merge_key", data.mergeKey);
+      } else {
+        return { lead: null, error: "businessId ou mergeKey deve ser fornecido." };
+      }
 
-    const { data: b, error: bErr } = await query.maybeSingle();
-    if (bErr || !b) return { lead: null, error: bErr?.message || "Empresa não encontrada no banco." };
+      const { data: b, error: bErr } = await query.maybeSingle();
+      if (bErr || !b)
+        return { lead: null, error: bErr?.message || "Empresa não encontrada no banco." };
 
-    const [contactsRes, profileRes, reviewsRes] = await Promise.all([
-      sb.from("lead_contacts").select("*").eq("business_id", b.id),
-      sb.from("lead_company_profiles").select("*").eq("business_id", b.id).maybeSingle(),
-      sb.from("lead_reviews").select("*").eq("business_id", b.id).order("reviewed_at", { ascending: false }).limit(20),
-    ]);
+      const [contactsRes, profileRes, reviewsRes] = await Promise.all([
+        sb.from("lead_contacts").select("*").eq("business_id", b.id),
+        sb.from("lead_company_profiles").select("*").eq("business_id", b.id).maybeSingle(),
+        sb
+          .from("lead_reviews")
+          .select("*")
+          .eq("business_id", b.id)
+          .order("reviewed_at", { ascending: false })
+          .limit(20),
+      ]);
 
-    const contacts = contactsRes.data || [];
-    const prof = profileRes.data || null;
-    const reviews = reviewsRes.data || [];
+      const contacts = contactsRes.data || [];
+      const prof = profileRes.data || null;
+      const reviews = reviewsRes.data || [];
 
-    const phones: PhoneInfo[] = contacts
-      .filter((c: any) => c.kind === "phone")
-      .map((c: any) => ({
-        raw: c.value,
-        e164: c.value,
-        type: (c.label as any) || (c.whatsapp ? "mobile" : "landline"),
-        sources: (c.sources as SourceName[]) || ["crm"],
-        confirmed: Boolean(c.confirmed),
-        whatsappLikely: Boolean(c.whatsapp),
-      }));
+      const phones: PhoneInfo[] = contacts
+        .filter((c: any) => c.kind === "phone")
+        .map((c: any) => ({
+          raw: c.value,
+          e164: c.value,
+          type: (c.label as any) || (c.whatsapp ? "mobile" : "landline"),
+          sources: (c.sources as SourceName[]) || ["crm"],
+          confirmed: Boolean(c.confirmed),
+          whatsappLikely: Boolean(c.whatsapp),
+        }));
 
-    const emails = contacts
-      .filter((c: any) => c.kind === "email")
-      .map((c: any) => ({
-        value: c.value,
-        sources: (c.sources as SourceName[]) || ["crm"],
-      }));
+      const emails = contacts
+        .filter((c: any) => c.kind === "email")
+        .map((c: any) => ({
+          value: c.value,
+          sources: (c.sources as SourceName[]) || ["crm"],
+        }));
 
-    const socials: Record<string, string> = {};
-    for (const c of contacts.filter((item: any) => item.kind === "social")) {
-      if (c.label && c.value) socials[c.label] = c.value;
-    }
+      const socials: Record<string, string> = {};
+      for (const c of contacts.filter((item: any) => item.kind === "social")) {
+        if (c.label && c.value) socials[c.label] = c.value;
+      }
 
-    const siteDiag = prof?.site_diagnosis || {};
+      const siteDiag = prof?.site_diagnosis || {};
 
-    const fiscal: FiscalProfile | undefined = prof
-      ? {
-          cnpj: prof.cnpj,
-          razaoSocial: prof.razao_social,
-          nomeFantasia: prof.nome_fantasia,
-          situacao: prof.situacao,
-          situacaoData: siteDiag.situacaoData,
-          abertura: prof.abertura,
-          idadeAnos: siteDiag.idadeAnos,
-          porte: prof.porte,
-          capitalSocial: prof.capital_social ? Number(prof.capital_social) : undefined,
-          cnaePrincipal: prof.cnae_principal,
-          cnaesSecundarios: prof.cnaes_secundarios || [],
-          socios: prof.socios || [],
-          enderecoCadastral: siteDiag.enderecoCadastral,
-          isMatriz: siteDiag.isMatriz,
-          tipoUnidade: siteDiag.tipoUnidade,
-        }
-      : undefined;
+      const fiscal: FiscalProfile | undefined = prof
+        ? {
+            cnpj: prof.cnpj,
+            razaoSocial: prof.razao_social,
+            nomeFantasia: prof.nome_fantasia,
+            situacao: prof.situacao,
+            situacaoData: siteDiag.situacaoData,
+            abertura: prof.abertura,
+            idadeAnos: siteDiag.idadeAnos,
+            porte: prof.porte,
+            capitalSocial: prof.capital_social ? Number(prof.capital_social) : undefined,
+            cnaePrincipal: prof.cnae_principal,
+            cnaesSecundarios: prof.cnaes_secundarios || [],
+            socios: prof.socios || [],
+            enderecoCadastral: siteDiag.enderecoCadastral,
+            isMatriz: siteDiag.isMatriz,
+            tipoUnidade: siteDiag.tipoUnidade,
+          }
+        : undefined;
 
-    const lead: MasterLead = {
-      key: b.merge_key,
-      name: b.name,
-      category: b.category,
-      categories: b.categories || [],
-      address: b.address,
-      neighborhood: b.neighborhood,
-      city: b.city,
-      state: b.state,
-      cep: b.cep,
-      lat: b.lat,
-      lng: b.lng,
-      website: b.website,
-      rating: b.rating ? Number(b.rating) : undefined,
-      reviewsCount: b.reviews_count,
-      claimed: b.claimed,
-      photosCount: b.photos_count,
-      openingHours: b.opening_hours,
-      sources: b.sources || [],
-      fieldSources: b.field_sources || {},
-      triggers: b.triggers || [],
-      score: b.score || 0,
-      phones,
-      emails,
-      socials,
-      cnpj: prof?.cnpj || (b.merge_key.replace(/\D/g, "").length === 14 ? b.merge_key : undefined),
-      fiscal,
-      siteDiagnosis: siteDiag,
-      reviews: reviews.map((r: any) => ({
-        rating: r.rating,
-        text: r.text,
-        date: r.reviewed_at,
-      })),
-      completeness: siteDiag.completeness || calculateCompleteness({
+      const lead: MasterLead = {
         key: b.merge_key,
         name: b.name,
         category: b.category,
-        categories: b.categories,
+        categories: b.categories || [],
         address: b.address,
+        neighborhood: b.neighborhood,
         city: b.city,
         state: b.state,
         cep: b.cep,
+        lat: b.lat,
+        lng: b.lng,
         website: b.website,
-        sources: b.sources,
-        fieldSources: b.field_sources,
-        triggers: b.triggers,
-        score: b.score,
+        rating: b.rating ? Number(b.rating) : undefined,
+        reviewsCount: b.reviews_count,
+        claimed: b.claimed,
+        photosCount: b.photos_count,
+        openingHours: b.opening_hours,
+        sources: b.sources || [],
+        fieldSources: b.field_sources || {},
+        triggers: b.triggers || [],
+        score: b.score || 0,
         phones,
         emails,
         socials,
-        cnpj: prof?.cnpj,
+        cnpj:
+          prof?.cnpj || (b.merge_key.replace(/\D/g, "").length === 14 ? b.merge_key : undefined),
         fiscal,
         siteDiagnosis: siteDiag,
-      }),
-      contactChannels: siteDiag.contactChannels || buildContactChannels({
-        key: b.merge_key,
-        name: b.name,
-        website: b.website,
-        sources: b.sources,
-        fieldSources: b.field_sources,
-        triggers: b.triggers,
-        score: b.score,
-        phones,
-        emails,
-        socials,
-        cnpj: prof?.cnpj,
-        fiscal,
-      }),
-      qualityStatus: b.field_sources?.qualityStatus || buildFieldProvenance({
-        key: b.merge_key,
-        name: b.name,
-        website: b.website,
-        sources: b.sources,
-        fieldSources: b.field_sources,
-        triggers: b.triggers,
-        score: b.score,
-        phones,
-        emails,
-        socials,
-        cnpj: prof?.cnpj,
-        fiscal,
-      }),
-      updateStatus: b.field_sources?.updateStatus || "inalterada",
-      lastDiscoveredAt: b.field_sources?.lastDiscoveredAt || b.created_at,
-      lastEnrichedAt: b.field_sources?.lastEnrichedAt,
-      lastVerifiedAt: b.field_sources?.lastVerifiedAt || b.updated_at,
-      manualOverrides: b.field_sources?.manualOverrides || {},
-      conflicts: b.field_sources?.conflicts || {},
-    };
+        reviews: reviews.map((r: any) => ({
+          rating: r.rating,
+          text: r.text,
+          date: r.reviewed_at,
+        })),
+        completeness:
+          siteDiag.completeness ||
+          calculateCompleteness({
+            key: b.merge_key,
+            name: b.name,
+            category: b.category,
+            categories: b.categories,
+            address: b.address,
+            city: b.city,
+            state: b.state,
+            cep: b.cep,
+            website: b.website,
+            sources: b.sources,
+            fieldSources: b.field_sources,
+            triggers: b.triggers,
+            score: b.score,
+            phones,
+            emails,
+            socials,
+            cnpj: prof?.cnpj,
+            fiscal,
+            siteDiagnosis: siteDiag,
+          }),
+        contactChannels:
+          siteDiag.contactChannels ||
+          buildContactChannels({
+            key: b.merge_key,
+            name: b.name,
+            website: b.website,
+            sources: b.sources,
+            fieldSources: b.field_sources,
+            triggers: b.triggers,
+            score: b.score,
+            phones,
+            emails,
+            socials,
+            cnpj: prof?.cnpj,
+            fiscal,
+          }),
+        qualityStatus:
+          b.field_sources?.qualityStatus ||
+          buildFieldProvenance({
+            key: b.merge_key,
+            name: b.name,
+            website: b.website,
+            sources: b.sources,
+            fieldSources: b.field_sources,
+            triggers: b.triggers,
+            score: b.score,
+            phones,
+            emails,
+            socials,
+            cnpj: prof?.cnpj,
+            fiscal,
+          }),
+        updateStatus: b.field_sources?.updateStatus || "inalterada",
+        lastDiscoveredAt: b.field_sources?.lastDiscoveredAt || b.created_at,
+        lastEnrichedAt: b.field_sources?.lastEnrichedAt,
+        lastVerifiedAt: b.field_sources?.lastVerifiedAt || b.updated_at,
+        manualOverrides: b.field_sources?.manualOverrides || {},
+        conflicts: b.field_sources?.conflicts || {},
+      };
 
-    return { lead, error: null };
-  });
+      return { lead, error: null };
+    },
+  );
 
 /** Salva leads descobertos no tenant (tabelas criadas por docs/sql/2026-motor-descoberta.sql). */
 const saveInput = z.object({
   tenantId: z.string().uuid(),
-  leads: z.array(z.object({ key: z.string().max(300), name: z.string().max(300) }).passthrough()).min(1).max(200),
+  leads: z
+    .array(z.object({ key: z.string().max(300), name: z.string().max(300) }).passthrough())
+    .min(1)
+    .max(200),
 });
 export const saveDiscoveredLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1171,8 +1403,18 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
         score: Math.round(raw.score ?? 0),
         updated_at: new Date().toISOString(),
       };
-      const { data: b, error } = await sb.from("crm_businesses").upsert(row, { onConflict: "tenant_id,merge_key" }).select("id").single();
-      if (error || !b) return { saved, error: error?.message?.includes("does not exist") ? "Tabelas do motor ainda não existem. Aplique docs/sql/2026-motor-descoberta.sql no Supabase." : "Não foi possível salvar." };
+      const { data: b, error } = await sb
+        .from("crm_businesses")
+        .upsert(row, { onConflict: "tenant_id,merge_key" })
+        .select("id")
+        .single();
+      if (error || !b)
+        return {
+          saved,
+          error: error?.message?.includes("does not exist")
+            ? "Tabelas do motor ainda não existem. Aplique docs/sql/2026-motor-descoberta.sql no Supabase."
+            : "Não foi possível salvar.",
+        };
 
       const rawContacts = [
         ...(raw.phones ?? []).map((p) => ({
@@ -1183,14 +1425,18 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
           sources: p.sources || ["manual"],
           confirmed: Boolean(p.confirmed),
         })),
-        ...(raw.contactChannels?.whatsapp ? [{
-          kind: "phone",
-          value: raw.contactChannels.whatsapp,
-          label: "whatsapp",
-          whatsapp: true,
-          sources: ["whatsapp_link"],
-          confirmed: true,
-        }] : []),
+        ...(raw.contactChannels?.whatsapp
+          ? [
+              {
+                kind: "phone",
+                value: raw.contactChannels.whatsapp,
+                label: "whatsapp",
+                whatsapp: true,
+                sources: ["whatsapp_link"],
+                confirmed: true,
+              },
+            ]
+          : []),
         ...(raw.emails ?? []).map((e) => ({
           kind: "email",
           value: e.value,
@@ -1210,12 +1456,14 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
       ].map((c) => ({ ...c, tenant_id: data.tenantId, business_id: b.id }));
 
       if (rawContacts.length) {
-        const contactMap = new Map<string, typeof rawContacts[0]>();
+        const contactMap = new Map<string, (typeof rawContacts)[0]>();
         for (const c of rawContacts) {
           const cKey = `${c.kind}:${c.value}`;
           if (!contactMap.has(cKey)) contactMap.set(cKey, c);
         }
-        await sb.from("lead_contacts").upsert(Array.from(contactMap.values()), { onConflict: "business_id,kind,value" });
+        await sb
+          .from("lead_contacts")
+          .upsert(Array.from(contactMap.values()), { onConflict: "business_id,kind,value" });
       }
 
       if (raw.fiscal || raw.siteDiagnosis || raw.completeness || raw.contactChannels) {
@@ -1248,7 +1496,7 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
             socios: f?.socios ?? [],
             site_diagnosis: siteDiagnosisPayload,
           },
-          { onConflict: "business_id" }
+          { onConflict: "business_id" },
         );
       }
       if (raw.reviews?.length) {
@@ -1260,10 +1508,418 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
             rating: r.rating,
             text: String(r.text).slice(0, 2000),
             reviewed_at: r.date ?? null,
-          }))
+          })),
         );
       }
       saved++;
     }
     return { saved, error: null };
   });
+
+const neighborhoodsInput = z.object({
+  city: z.string().trim().min(1).max(120),
+  state: z.string().trim().max(60).optional(),
+  niches: z.array(z.string().trim().min(1).max(80)).min(1).max(5),
+  neighborhoods: z.array(z.string().trim().min(1).max(120)).min(1).max(30),
+  expand: z.boolean().default(true),
+  extraTerms: z.array(z.string().trim().min(1).max(120)).max(40).optional(),
+  allowPaid: z.boolean().default(false),
+  enrich: z.boolean().default(false),
+  googlePlacesKey: z.string().optional(),
+  /** Máximo de consultas Serper (pagas) por bairro. Cada consulta = ~1 crédito. */
+  maxPaidQueriesPerNeighborhood: z.number().int().min(1).max(5).default(2),
+  /** Máximo de termos de busca usados por bairro em fontes gratuitas (OSM/Google). */
+  maxTermsPerNeighborhood: z.number().int().min(1).max(8).default(4),
+});
+
+export const listNeighborhoodsFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        city: z.string().trim().min(1).max(120),
+        state: z.string().trim().max(60).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const items = await listCityNeighborhoods(data.city, data.state);
+      return { neighborhoods: items, error: null as string | null };
+    } catch (e) {
+      return {
+        neighborhoods: [] as Array<{ name: string; lat: number; lng: number }>,
+        error: e instanceof Error ? e.message : "Falha ao listar bairros",
+      };
+    }
+  });
+
+export const discoverByNeighborhoods = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => neighborhoodsInput.parse(input))
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<
+      DiscoverAreaResult & {
+        perNeighborhood: Array<{
+          neighborhood: string;
+          count: number;
+          raw: number;
+          error: string | null;
+          serperCalls?: number;
+        }>;
+      }
+    > => {
+      const niche = data.expand
+        ? expandNiches(data.niches)
+        : {
+            label: data.niches.join(", "),
+            synonyms: data.niches,
+            osm: [] as string[],
+            relatedCategories: [] as string[],
+            cnaes: [] as string[],
+          };
+      const keywords = Array.from(
+        new Set([...data.niches, ...niche.synonyms, ...(data.extraTerms ?? []).slice(0, 16)]),
+      );
+
+      // Bairros × Termos: fan-out de termos para maximizar volume real
+      const baseTerms = Array.from(
+        new Set(
+          [...data.niches, ...(niche.synonyms || []), ...(data.extraTerms || [])]
+            .map((t) => String(t).trim())
+            .filter(Boolean),
+        ),
+      );
+      const freeTerms = baseTerms.slice(0, Math.max(1, data.maxTermsPerNeighborhood || 4));
+      const paidTerms = baseTerms.slice(0, Math.max(1, data.maxPaidQueriesPerNeighborhood || 2));
+      const estimatedSerperCalls = data.allowPaid ? paidTerms.length * data.neighborhoods.length : 0;
+
+      // Resolve Google key once
+      let resolvedGoogleKey =
+        data.googlePlacesKey?.trim() ||
+        process.env.GOOGLE_PLACES_API_KEY ||
+        process.env.VITE_GOOGLE_PLACES_API_KEY ||
+        process.env.GOOGLE_MAPS_API_KEY ||
+        "";
+      if (!resolvedGoogleKey && context?.supabase && context?.userId) {
+        try {
+          const { data: conn } = await (context.supabase as any)
+            .from("b2b_connections")
+            .select("key_ciphertext")
+            .eq("user_id", context.userId)
+            .eq("provider", "google_places")
+            .maybeSingle();
+          if (conn?.key_ciphertext) resolvedGoogleKey = safeDecryptKey(conn.key_ciphertext);
+        } catch { /* ignore */ }
+      }
+
+      let serperKey = "";
+      let firecrawlKey = "";
+      let serperCredits: number | null = null;
+      let serperCreditWarning: string | null = null;
+      if (data.allowPaid) {
+        serperKey = await resolveOptionalPaidKey(context, "serper");
+        firecrawlKey = await resolveOptionalPaidKey(context, "firecrawl");
+        if (serperKey) {
+          try {
+            const { getSerperAccount } = await import("./discovery/paid-providers.server");
+            const account = await getSerperAccount(serperKey);
+            if (account.ok && typeof account.credits === "number") {
+              serperCredits = account.credits;
+              if (account.credits <= 0)
+                serperCreditWarning =
+                  "Sua chave Serper está sem créditos. Recarregue em serper.dev.";
+              else if (account.credits < estimatedSerperCalls)
+                serperCreditWarning = `Créditos Serper (${account.credits}) podem ser insuficientes para ${estimatedSerperCalls} chamadas estimadas (${data.neighborhoods.length} bairros × ${paidTerms.length} termo(s)).`;
+              else if (account.credits <= Math.max(20, estimatedSerperCalls))
+                serperCreditWarning = `Créditos Serper: ${account.credits} restantes. Esta busca pode usar até ~${estimatedSerperCalls} chamada(s).`;
+            } else if (!account.ok) {
+              serperCreditWarning = account.error || "N?o foi poss?vel verificar saldo Serper.";
+            }
+          } catch { /* ignore */ }
+        }
+      }
+
+      const allRaw: any[] = [];
+      const perNeighborhood: Array<{
+        neighborhood: string;
+        count: number;
+        raw: number;
+        error: string | null;
+        serperCalls?: number;
+      }> = [];
+      const concurrency = 3;
+      const queue = [...data.neighborhoods];
+      let serperCalls = 0;
+      let serperStoppedByCredits = false;
+
+      async function worker() {
+        while (queue.length) {
+          const neighborhood = queue.shift();
+          if (!neighborhood) break;
+          let localSerperCalls = 0;
+          try {
+            const boundary = await getAdministrativeBoundary(data.city, data.state, neighborhood);
+            const bbox =
+              boundary?.bbox ||
+              bboxFromCircle(
+                boundary?.center || CITIES_COORDS[data.city] || { lat: -30.0346, lng: -51.2177 },
+                2.5,
+              );
+            const center = boundary?.center || {
+              lat: (bbox.latMin + bbox.latMax) / 2,
+              lng: (bbox.lngMin + bbox.lngMax) / 2,
+            };
+
+            const localRaw: any[] = [];
+            const pushLocal = (r: any) => {
+              r.neighborhood = r.neighborhood || neighborhood;
+              if (!r.city) r.city = data.city;
+              localRaw.push(r);
+            };
+
+            // Fontes gratuitas e pagas em paralelo (cada uma já é limitada internamente)
+            const sourceJobs: Promise<void>[] = [];
+
+            // OSM - usa todos os termos gratuitos (searchAllOSM já aceita keywords)
+            sourceJobs.push((async () => {
+              try {
+                const osm = await searchAllOSM(bbox, niche.osm, freeTerms, data.city, 180);
+                for (const r of osm) pushLocal(r);
+              } catch { /* ignore */ }
+            })());
+
+            // Nominatim - complemento textual gratuito (1 consulta por bairro)
+            sourceJobs.push((async () => {
+              try {
+                const q = `${(freeTerms[0] || data.niches[0] || "").trim()} ${neighborhood}`.trim();
+                if (q) {
+                  const nom = await searchNominatim(q, data.city, bbox, 30);
+                  for (const r of nom) pushLocal(r);
+                }
+              } catch { /* ignore */ }
+            })());
+
+            // Google Places - quadrantes com termos
+            if (resolvedGoogleKey) {
+              sourceJobs.push((async () => {
+                try {
+                  const places = await searchGooglePlacesMultiQuadrant(
+                    bbox,
+                    freeTerms,
+                    data.city,
+                    resolvedGoogleKey,
+                    180,
+                  );
+                  for (const r of places) pushLocal(r);
+                } catch { /* ignore */ }
+              })());
+            }
+
+            // Serper Maps - fan-out por termo (cada chamada = ~1 crédito). Principal alavanca de volume.
+            if (
+              data.allowPaid &&
+              serperKey &&
+              !serperStoppedByCredits &&
+              !(serperCreditWarning && /sem cr?ditos/i.test(serperCreditWarning))
+            ) {
+              sourceJobs.push((async () => {
+                try {
+                  const { searchSerperMaps } = await import("./discovery/paid-providers.server");
+                  for (const term of paidTerms) {
+                    if (serperStoppedByCredits) break;
+                    if (typeof serperCredits === "number" && serperCredits - serperCalls <= 0) {
+                      serperStoppedByCredits = true;
+                      serperCreditWarning = "Créditos Serper esgotados durante a busca. Recarregue em serper.dev para continuar.";
+                      break;
+                    }
+                    const q = `${term} em ${neighborhood}, ${data.city}${data.state ? `, ${data.state}` : ""}`.slice(0, 200);
+                    const maps = await searchSerperMaps(q, serperKey, data.city, {
+                      lat: center.lat,
+                      lng: center.lng,
+                      zoom: 14,
+                      limit: 20,
+                    });
+                    serperCalls++;
+                    localSerperCalls++;
+                    for (const r of maps) pushLocal(r);
+                    // pequena folga para evitar burst
+                    if (paidTerms.length > 1) await new Promise((r) => setTimeout(r, 120));
+                  }
+                } catch { /* ignore */ }
+              })());
+            }
+
+            await Promise.allSettled(sourceJobs);
+
+            // Firecrawl leve em sites sem contato (limitado para não estourar tempo)
+            if (data.allowPaid && firecrawlKey && localRaw.length > 0) {
+              try {
+                const { scrapeWithFirecrawl } = await import("./discovery/paid-providers.server");
+                const urls = [
+                  ...new Set(
+                    localRaw
+                      .map((r) => r.website)
+                      .filter((u): u is string => typeof u === "string" && !!u),
+                  ),
+                ].slice(0, 3);
+                for (const url of urls) {
+                  const scraped = await scrapeWithFirecrawl(url, firecrawlKey);
+                  if (scraped) {
+                    const owner = localRaw.find((r) => r.website === url);
+                    localRaw.push({
+                      ...scraped.record,
+                      name: owner?.name ?? new URL(url).hostname,
+                      city: data.city,
+                      neighborhood,
+                      siteDiagnosis: scraped.diagnosis,
+                    });
+                  }
+                }
+              } catch { /* ignore */ }
+            }
+
+            // filtro leve por bbox/polígono do bairro (mantém registros sem coords)
+            const filtered = localRaw.filter((r) => {
+              if (r.lat == null || r.lng == null) return true;
+              if (boundary?.polygon?.length)
+                return pointInPolygon({ lat: r.lat, lng: r.lng }, boundary.polygon);
+              return (
+                r.lat >= bbox.latMin &&
+                r.lat <= bbox.latMax &&
+                r.lng >= bbox.lngMin &&
+                r.lng <= bbox.lngMax
+              );
+            });
+
+            allRaw.push(...filtered);
+            perNeighborhood.push({
+              neighborhood,
+              count: filtered.length,
+              raw: localRaw.length,
+              error: null,
+              serperCalls: localSerperCalls,
+            });
+          } catch (e) {
+            perNeighborhood.push({
+              neighborhood,
+              count: 0,
+              raw: 0,
+              error: e instanceof Error ? e.message : "falha",
+              serperCalls: localSerperCalls,
+            });
+          }
+        }
+      }
+
+      await Promise.allSettled(
+        Array.from({ length: Math.min(concurrency, queue.length || 1) }, () => worker()),
+      );
+
+      // merge + dedupe
+      const merged = mergeRecords(allRaw);
+      let leads = dedupeLeads(merged);
+      leads = identifyEnterpriseNetworks(leads);
+      leads = diversifyLeads(leads);
+      leads = leads.map((l) => {
+        try {
+          calculateLeadScores(l, keywords, niche.relatedCategories || [], niche.cnaes || []);
+        } catch { /* ignore */ }
+        const completeness = calculateCompleteness(l);
+        const contactChannels = buildContactChannels(l);
+        const qualityStatus = buildFieldProvenance(l);
+        return { ...l, completeness, contactChannels, qualityStatus };
+      });
+      leads.sort((a, b) => (b.relevanceScore ?? b.score ?? 0) - (a.relevanceScore ?? a.score ?? 0));
+
+      // enriquecimento web gratuito para leads sem contato (aumenta contatos reais)
+      const noContact = leads.filter(
+        (l) => !l.phones?.length && !l.emails?.length && !l.socials?.whatsapp,
+      ).slice(0, 25);
+      if (noContact.length) {
+        await Promise.allSettled(
+          noContact.map(async (l) => {
+            try {
+              const web = await discoverWebPresence(l.name, data.city, l.website);
+              if (web.phones?.length) {
+                const mergedPhones = mergePhones([
+                  ...l.phones.map((p) => ({ raw: p.e164 || p.national, source: p.sources[0] || ("site" as const) })),
+                  ...web.phones.map((raw) => ({ raw, source: "site" as const })),
+                ]);
+                l.phones = mergedPhones as any;
+              }
+              if (web.whatsapp && !l.socials?.whatsapp) l.socials = { ...(l.socials || {}), whatsapp: web.whatsapp };
+              if (web.website && !l.website) l.website = web.website;
+              if (web.emails?.length && !l.emails?.length) l.emails = web.emails.map((value) => ({ value, sources: ["site" as const] }));
+              if (web.socials && Object.keys(web.socials).length) l.socials = { ...(l.socials || {}), ...web.socials };
+            } catch { /* ignore */ }
+          }),
+        );
+      }
+
+      if (data.enrich) {
+        try {
+          const batch = await enrichLeadsBatch(leads.slice(0, 60), {
+            googlePlacesKey: resolvedGoogleKey || undefined,
+          });
+          const byKey = new Map(batch.leads.map((l) => [l.key, l]));
+          leads = leads.map((l) => byKey.get(l.key) || l);
+        } catch { /* ignore */ }
+      } else {
+        leads = leads.map((l) => {
+          const completeness = calculateCompleteness(l);
+          const contactChannels = buildContactChannels(l);
+          const qualityStatus = buildFieldProvenance(l);
+          return { ...l, completeness, contactChannels, qualityStatus };
+        });
+      }
+
+      const withContact = leads.filter(
+        (l) => (l.phones?.length || 0) > 0 || (l.emails?.length || 0) > 0 || !!l.website,
+      ).length;
+
+      return {
+        leads,
+        terms: keywords,
+        relatedCategories: niche.relatedCategories || [],
+        cnaes: niche.cnaes || [],
+        stats: {
+          cells: data.neighborhoods.length,
+          cellsPending: 0,
+          cellsCompleted: data.neighborhoods.length,
+          truncated: false,
+          raw: allRaw.length,
+          unique: leads.length,
+          duplicatesIgnored: Math.max(0, allRaw.length - leads.length),
+          sources: {
+            googlePlaces: allRaw.filter((r) => r.source === "google_maps").length,
+            osm: allRaw.filter((r) => r.source === "osm").length,
+            nominatim: allRaw.filter((r) => r.source === "nominatim").length,
+            web: allRaw.filter((r) => r.source === "site").length,
+            receita: allRaw.filter((r) => r.source === "receita").length,
+            serper: allRaw.filter((r) => r.source === "serper").length,
+            firecrawl: allRaw.filter((r) => r.source === "firecrawl").length,
+          },
+          hasGoogleKey: Boolean(resolvedGoogleKey),
+          paidUsed: Boolean(allRaw.some((r) => r.source === "serper" || r.source === "firecrawl")),
+          serperCredits,
+          serperCreditWarning: serperCreditWarning
+            ? `${serperCreditWarning} Chamadas Serper: ${serperCalls}/${estimatedSerperCalls}. Leads com contato: ${withContact}/${leads.length}.`
+            : serperCalls > 0
+              ? `Chamadas Serper: ${serperCalls}/${estimatedSerperCalls} (${paidTerms.length} termo(s) × ${data.neighborhoods.length} bairro(s)). Leads com contato: ${withContact}/${leads.length}.`
+              : `Busca concluída sem Serper. Leads com contato: ${withContact}/${leads.length}.`,
+          termsUsed: freeTerms,
+          neighborhoodsSearched: data.neighborhoods.length,
+          estimatedSerperCalls,
+        },
+        perNeighborhood: perNeighborhood.sort((a, b) => b.count - a.count),
+        error:
+          leads.length === 0
+            ? "Nenhuma empresa encontrada nos bairros selecionados. Tente adicionar bairros, ampliar termos ou ativar provedor pago."
+            : null,
+      };
+    },
+  );

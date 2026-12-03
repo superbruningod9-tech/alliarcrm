@@ -63,7 +63,7 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
     for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + size.h) / TILE); ty++) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
-      const sub = ["a", "b", "c", "d"][Math.abs(tx + ty) % 4];
+      const sub = ["a", "b", "c"][Math.abs(wx + ty) % 3];
       const tileUrl = tileProvider === "carto"
         ? `https://${sub}.basemaps.cartocdn.com/light_all/${view.z}/${wx}/${ty}.png`
         : `https://${sub}.tile.openstreetmap.org/${view.z}/${wx}/${ty}.png`;
@@ -111,9 +111,10 @@ export function AreaMap({ center, zoom = 13, mode, shape, onShape, markers = [],
             src={t.url}
             alt=""
             draggable={false}
+            loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"
             onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.opacity = "0";
+              (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
               onTileError?.();
             }}
             className="absolute max-w-none pointer-events-none select-none"

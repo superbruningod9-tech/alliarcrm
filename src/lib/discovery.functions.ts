@@ -1361,12 +1361,42 @@ const saveInput = z.object({
 export const saveDiscoveredLeads = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => saveInput.parse(input))
-  .handler(async ({ context, data }): Promise<{ saved: number; error: string | null }> => {
+  .handler(async ({ context, data }): Promise<{ saved: number; alreadyInFunnel: number; alreadyInDiscovery: number; error: string | null }> => {
     const sb = context.supabase as any;
     const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
-    if (!ok) return { saved: 0, error: "Sem acesso a esta empresa." };
+    if (!ok) return { saved: 0, alreadyInFunnel: 0, alreadyInDiscovery: 0, error: "Sem acesso a esta empresa." };
+
+    // Pre-check: duplicates against main funnel (leads) and discovery (crm_businesses)
+    const normPhone = (v: unknown) => String(v || "").replace(/\D/g, "").slice(-8);
+    const normCnpj = (v: unknown) => String(v || "").replace(/\D/g, "");
+    const normEmail = (v: unknown) => String(v || "").trim().toLowerCase();
+    const normDomain = (v: unknown) => { try { const u=String(v||""); if(!u) return ""; return new URL(u.startsWith("http")?u:`https://${u}`).hostname.replace(/^www\./,"").toLowerCase(); } catch { return ""; } };
+
+    const [{ data: funnelLeads }, { data: existingBiz }] = await Promise.all([
+      sb.from("leads").select("cnpj,phone,email,company,website").eq("tenant_id", data.tenantId).limit(2000),
+      sb.from("crm_businesses").select("merge_key,cnpj,website").eq("tenant_id", data.tenantId).limit(3000),
+    ]);
+    const fCnpjs = new Set<string>(); const fPhones = new Set<string>(); const fEmails = new Set<string>(); const fDomains = new Set<string>();
+    for (const l of (funnelLeads ?? []) as any[]) {
+      const c = normCnpj(l.cnpj); if (c) fCnpjs.add(c);
+      const p = normPhone(l.phone); if (p.length >= 8) fPhones.add(p);
+      const e = normEmail(l.email); if (e) fEmails.add(e);
+      const d = normDomain(l.website); if (d) fDomains.add(d);
+    }
+    const bizKeys = new Set<string>();
+    for (const b of (existingBiz ?? []) as any[]) { if (b.merge_key) bizKeys.add(String(b.merge_key)); }
+
     let saved = 0;
+    let alreadyInFunnel = 0;
+    let alreadyInDiscovery = 0;
     for (const raw of data.leads as unknown as MasterLead[]) {
+      const rawCnpj = normCnpj((raw as any).cnpj || (raw as any).fiscal?.cnpj);
+      const rawPhone = normPhone((raw as any).phones?.find((p:any)=>p.whatsappLikely)?.e164 || (raw as any).phones?.[0]?.e164);
+      const rawEmail = normEmail((raw as any).emails?.[0]?.value);
+      const rawDomain = normDomain((raw as any).website);
+      const inFunnel = (rawCnpj && fCnpjs.has(rawCnpj)) || (rawPhone.length>=8 && fPhones.has(rawPhone)) || (rawEmail && fEmails.has(rawEmail)) || (rawDomain && fDomains.has(rawDomain));
+      if (inFunnel) alreadyInFunnel++;
+      if (bizKeys.has(String((raw as any).key))) alreadyInDiscovery++;
       const fieldSourcesPayload = {
         ...(raw.fieldSources ?? {}),
         qualityStatus: raw.qualityStatus ?? null,
@@ -1412,9 +1442,11 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
       if (error || !b)
         return {
           saved,
+          alreadyInFunnel,
+          alreadyInDiscovery,
           error: error?.message?.includes("does not exist")
-            ? "Tabelas do motor ainda não existem. Aplique docs/sql/2026-motor-descoberta.sql no Supabase."
-            : "Não foi possível salvar.",
+            ? "Tabelas do motor ainda n?o existem. Aplique docs/sql/2026-motor-descoberta.sql no Supabase."
+            : "N?o foi poss?vel salvar.",
         };
 
       const rawContacts = [
@@ -1514,7 +1546,7 @@ export const saveDiscoveredLeads = createServerFn({ method: "POST" })
       }
       saved++;
     }
-    return { saved, error: null };
+    return { saved, alreadyInFunnel, alreadyInDiscovery, error: null };
   });
 
 const neighborhoodsInput = z.object({
@@ -1924,3 +1956,85 @@ export const discoverByNeighborhoods = createServerFn({ method: "POST" })
       };
     },
   );
+
+
+// ??? Lookalike: sugerir busca com base em clientes ganhos ?????????????????????
+export const suggestLookalikeSearch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ tenantId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ context, data }) => {
+    const sb = context.supabase as any;
+    const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
+    if (!ok) return { error: "Sem acesso a esta empresa.", suggestions: null };
+
+    const { data: wonLeads } = await sb
+      .from("leads")
+      .select("id,stage,contacts(name,company,cnpj,phone,email)")
+      .eq("tenant_id", data.tenantId)
+      .eq("stage", "ganho")
+      .limit(200);
+
+    const won = (wonLeads ?? []) as any[];
+    if (!won.length) return { error: null, suggestions: { niches: [], cities: [], terms: [], basedOn: 0 } };
+
+    const cnpjs = won.map((l) => String(l.contacts?.cnpj || "").replace(/\D/g, "")).filter((c) => c.length === 14);
+    const companies = won.map((l) => String(l.contacts?.company || l.contacts?.name || "").trim()).filter(Boolean);
+
+    // Pull enrichment/profile data from discovery tables when available
+    let profiles: any[] = [];
+    if (cnpjs.length) {
+      const { data } = await sb
+        .from("lead_company_profiles")
+        .select("cnpj,cnae_principal,cnaes_secundarios,razao_social,nome_fantasia,endereco_cadastral")
+        .eq("tenant_id", data.tenantId)
+        .in("cnpj", cnpjs.slice(0, 100));
+      profiles = (data ?? []) as any[];
+    }
+
+    const { data: biz } = await sb
+      .from("crm_businesses")
+      .select("category,categories,city,state,cnpj,name")
+      .eq("tenant_id", data.tenantId)
+      .in("cnpj", cnpjs.length ? cnpjs.slice(0, 100) : ["__none__"])
+      .limit(200);
+    const bizRows = (biz ?? []) as any[];
+
+    const nicheCounts = new Map<string, number>();
+    const cityCounts = new Map<string, number>();
+    const add = (map: Map<string, number>, k: string, w = 1) => { const key = k.trim(); if (!key) return; map.set(key, (map.get(key) ?? 0) + w); };
+
+    for (const p of profiles) {
+      const desc = p.cnae_principal?.description || p.cnae_principal?.text || "";
+      if (desc) add(nicheCounts, desc, 3);
+      for (const s of (p.cnaes_secundarios ?? [])) { const d = s?.description || s?.text; if (d) add(nicheCounts, d, 1); }
+    }
+    for (const b of bizRows) {
+      if (b.category) add(nicheCounts, String(b.category), 2);
+      for (const c of (b.categories ?? [])) add(nicheCounts, String(c), 1);
+      if (b.city) add(cityCounts, String(b.city), 1);
+    }
+
+    // Fallback: mine company names for keywords
+    const stop = new Set(["ltda","eireli","me","epp","s/a","sa","comercio","servicos","de","da","do","dos","das","e","-","brasil"]);
+    for (const name of companies) {
+      for (const tok of name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/)) {
+        if (tok.length >= 4 && !stop.has(tok)) add(nicheCounts, tok, 1);
+      }
+    }
+
+    const topNiches = [...nicheCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k])=>k);
+    const topCities = [...cityCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>k);
+    const terms = topNiches.slice(0,5);
+
+    return {
+      error: null,
+      suggestions: {
+        niches: topNiches,
+        cities: topCities,
+        terms,
+        basedOn: won.length,
+      },
+    };
+  });

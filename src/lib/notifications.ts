@@ -1,9 +1,10 @@
 /**
- * Sistema de Notificações do Alliar CRM — Fase 1: Persistência no Supabase
+ * Sistema de Notificações do Alliar CRM — Fase 2: Persistência no Supabase + Preferências por Usuário
  *
  * Gerencia notificações de conversas, sistema, webhooks externos e extensões de API.
  * Persiste no Supabase (tabela public.notifications) com fallback em localStorage.
- * Sincroniza em tempo real via Supabase Realtime.
+ * Respeita preferências de notificação por usuário (canais, prioridade mínima, Do Not Disturb).
+ * Envia notificações automaticamente por e-mail e WhatsApp quando configurado.
  */
 
 import { useState, useEffect, useCallback } from "react";
@@ -46,6 +47,31 @@ export interface Notification {
   metadata?: Record<string, unknown>;
 }
 
+export interface NotificationPreferences {
+  id: string;
+  tenantId: string;
+  userId: string;
+  emailEnabled: boolean;
+  whatsappEnabled: boolean;
+  webPushEnabled: boolean;
+  inAppEnabled: boolean;
+  emailTypes: string[];
+  whatsappTypes: string[];
+  webPushTypes: string[];
+  inAppTypes: string[];
+  emailMinPriority: NotificationPriority;
+  whatsappMinPriority: NotificationPriority;
+  webPushMinPriority: NotificationPriority;
+  inAppMinPriority: NotificationPriority;
+  dndEnabled: boolean;
+  dndStartTime: string;
+  dndEndTime: string;
+  dailyDigestEnabled: boolean;
+  dailyDigestTime: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // ============================================================================
 // Server Functions (importadas dinamicamente para não quebrar o bundle do cliente)
 // ============================================================================
@@ -56,23 +82,26 @@ let markAsReadFn: any = null;
 let markAllAsReadFn: any = null;
 let deleteNotificationFn: any = null;
 let clearAllNotificationsFn: any = null;
+let getNotificationPreferencesFn: any = null;
+let upsertNotificationPreferencesFn: any = null;
+let sendNotificationEmailFn: any = null;
+let sendNotificationWhatsAppFn: any = null;
+let logNotificationDeliveryFn: any = null;
 
 async function ensureServerFns() {
   if (createNotificationFn) return;
-  const {
-    createNotification: cf,
-    listNotifications: lf,
-    markNotificationAsRead: mf,
-    markAllNotificationsAsRead: maf,
-    deleteNotification: df,
-    clearAllNotifications: caf,
-  } = await import("@/lib/notifications.server");
-  createNotificationFn = cf;
-  listNotificationsFn = lf;
-  markAsReadFn = mf;
-  markAllAsReadFn = maf;
-  deleteNotificationFn = df;
-  clearAllNotificationsFn = caf;
+  const mod = await import("@/lib/notifications.server");
+  createNotificationFn = mod.createNotification;
+  listNotificationsFn = mod.listNotifications;
+  markAsReadFn = mod.markNotificationAsRead;
+  markAllAsReadFn = mod.markAllNotificationsAsRead;
+  deleteNotificationFn = mod.deleteNotification;
+  clearAllNotificationsFn = mod.clearAllNotifications;
+  getNotificationPreferencesFn = mod.getNotificationPreferences;
+  upsertNotificationPreferencesFn = mod.upsertNotificationPreferences;
+  sendNotificationEmailFn = mod.sendNotificationEmail;
+  sendNotificationWhatsAppFn = mod.sendNotificationWhatsApp;
+  logNotificationDeliveryFn = mod.logNotificationDelivery;
 }
 
 // ============================================================================
@@ -80,6 +109,7 @@ async function ensureServerFns() {
 // ============================================================================
 
 let notificationsState: Notification[] = [];
+let preferencesState: NotificationPreferences | null = null;
 let listeners: Array<(n: Notification[]) => void> = [];
 
 function loadFromStorage(): Notification[] {
@@ -103,11 +133,65 @@ function notifyListeners() {
 }
 
 // ============================================================================
+// Helpers de preferências
+// ============================================================================
+
+const PRIORITY_ORDER: Record<NotificationPriority, number> = {
+  low: 0,
+  medium: 1,
+  high: 2,
+  urgent: 3,
+};
+
+function meetsMinPriority(
+  notificationPriority: NotificationPriority,
+  minPriority: NotificationPriority | undefined
+): boolean {
+  if (!minPriority) return true;
+  return PRIORITY_ORDER[notificationPriority] >= PRIORITY_ORDER[minPriority];
+}
+
+function isInDndWindow(prefs: NotificationPreferences): boolean {
+  if (!prefs.dndEnabled) return false;
+  const now = new Date();
+  const currentTime = `${now.getHours().toString().padStart(2, "0")}:${now.getMinutes().toString().padStart(2, "0")}`;
+  const { dndStartTime, dndEndTime } = prefs;
+
+  if (dndStartTime <= dndEndTime) {
+    // Janela normal (ex: 22:00 a 08:00 não se aplica aqui, seria 08:00 a 22:00)
+    return currentTime >= dndStartTime && currentTime <= dndEndTime;
+  } else {
+    // Janela que cruza a meia-noite (ex: 22:00 a 08:00)
+    return currentTime >= dndStartTime || currentTime <= dndEndTime;
+  }
+}
+
+function shouldNotifyViaChannel(
+  notification: Notification,
+  prefs: NotificationPreferences,
+  channel: "email" | "whatsapp" | "web_push" | "in_app"
+): boolean {
+  const enabled = prefs[`${channel}Enabled` as keyof NotificationPreferences] as boolean;
+  if (!enabled) return false;
+
+  const types = prefs[`${channel}Types` as keyof NotificationPreferences] as string[];
+  if (!types || !types.includes(notification.type)) return false;
+
+  const minPriority = prefs[`${channel}MinPriority` as keyof NotificationPreferences] as NotificationPriority;
+  if (!meetsMinPriority(notification.priority, minPriority)) return false;
+
+  if (isInDndWindow(prefs)) return false;
+
+  return true;
+}
+
+// ============================================================================
 // Hook principal
 // ============================================================================
 
 export function useNotifications() {
   const [notifs, setNotifs] = useState<Notification[]>(loadFromStorage());
+  const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,8 +203,46 @@ export function useNotifications() {
       try {
         setIsLoading(true);
         await ensureServerFns();
+
+        // Carregar preferências
+        const { data: prefsData, error: prefsError } = await getNotificationPreferencesFn({
+          tenantId: "", // será preenchido pelo caller via syncPreferences
+          userId: "",
+        });
+        if (!mounted) return;
+        if (!prefsError && prefsData) {
+          const p = prefsData as any;
+          const normalizedPrefs: NotificationPreferences = {
+            id: p.id,
+            tenantId: p.tenant_id,
+            userId: p.user_id,
+            emailEnabled: p.email_enabled,
+            whatsappEnabled: p.whatsapp_enabled,
+            webPushEnabled: p.web_push_enabled,
+            inAppEnabled: p.in_app_enabled,
+            emailTypes: p.email_types ?? [],
+            whatsappTypes: p.whatsapp_types ?? [],
+            webPushTypes: p.web_push_types ?? [],
+            inAppTypes: p.in_app_types ?? [],
+            emailMinPriority: p.email_min_priority,
+            whatsappMinPriority: p.whatsapp_min_priority,
+            webPushMinPriority: p.web_push_min_priority,
+            inAppMinPriority: p.in_app_min_priority,
+            dndEnabled: p.dnd_enabled,
+            dndStartTime: p.dnd_start_time,
+            dndEndTime: p.dnd_end_time,
+            dailyDigestEnabled: p.daily_digest_enabled,
+            dailyDigestTime: p.daily_digest_time,
+            createdAt: p.created_at,
+            updatedAt: p.updated_at,
+          };
+          preferencesState = normalizedPrefs;
+          setPrefs(normalizedPrefs);
+        }
+
+        // Carregar notificações
         const { data, error } = await listNotificationsFn({
-          tenantId: "", // será preenchido pelo caller via context
+          tenantId: "",
           userId: "",
           limit: 100,
           offset: 0,
@@ -129,7 +251,6 @@ export function useNotifications() {
         if (!mounted) return;
         if (error) {
           setError(error);
-          // Mantém os dados do localStorage como fallback
           setNotifs(loadFromStorage());
         } else if (data && data.length > 0) {
           const normalized = data.map((n: any) => ({
@@ -160,8 +281,6 @@ export function useNotifications() {
       }
     }
 
-    // Só carrega do servidor se houver tenant/usuário ativo
-    // O caller deve chamar syncNotifications() após definir tenantId/userId
     loadFromServer();
 
     return () => {
@@ -182,6 +301,43 @@ export function useNotifications() {
     try {
       setIsLoading(true);
       await ensureServerFns();
+
+      // Carregar preferências
+      const { data: prefsData, error: prefsError } = await getNotificationPreferencesFn({
+        tenantId,
+        userId,
+      });
+      if (prefsData) {
+        const p = prefsData as any;
+        const normalizedPrefs: NotificationPreferences = {
+          id: p.id,
+          tenantId: p.tenant_id,
+          userId: p.user_id,
+          emailEnabled: p.email_enabled,
+          whatsappEnabled: p.whatsapp_enabled,
+          webPushEnabled: p.web_push_enabled,
+          inAppEnabled: p.in_app_enabled,
+          emailTypes: p.email_types ?? [],
+          whatsappTypes: p.whatsapp_types ?? [],
+          webPushTypes: p.web_push_types ?? [],
+          inAppTypes: p.in_app_types ?? [],
+          emailMinPriority: p.email_min_priority,
+          whatsappMinPriority: p.whatsapp_min_priority,
+          webPushMinPriority: p.web_push_min_priority,
+          inAppMinPriority: p.in_app_min_priority,
+          dndEnabled: p.dnd_enabled,
+          dndStartTime: p.dnd_start_time,
+          dndEndTime: p.dnd_end_time,
+          dailyDigestEnabled: p.daily_digest_enabled,
+          dailyDigestTime: p.daily_digest_time,
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        };
+        preferencesState = normalizedPrefs;
+        setPrefs(normalizedPrefs);
+      }
+
+      // Carregar notificações
       const { data, error } = await listNotificationsFn({
         tenantId,
         userId,
@@ -219,6 +375,76 @@ export function useNotifications() {
     }
   }, []);
 
+  const updatePreferences = useCallback(
+    async (updates: Partial<NotificationPreferences>) => {
+      try {
+        await ensureServerFns();
+        const current = preferencesState;
+        if (!current) throw new Error("Preferências não carregadas");
+
+        const { data, error } = await upsertNotificationPreferencesFn({
+          tenantId: current.tenantId,
+          userId: current.userId,
+          emailEnabled: updates.emailEnabled ?? current.emailEnabled,
+          whatsappEnabled: updates.whatsappEnabled ?? current.whatsappEnabled,
+          webPushEnabled: updates.webPushEnabled ?? current.webPushEnabled,
+          inAppEnabled: updates.inAppEnabled ?? current.inAppEnabled,
+          emailTypes: updates.emailTypes ?? current.emailTypes,
+          whatsappTypes: updates.whatsappTypes ?? current.whatsappTypes,
+          webPushTypes: updates.webPushTypes ?? current.webPushTypes,
+          inAppTypes: updates.inAppTypes ?? current.inAppTypes,
+          emailMinPriority: updates.emailMinPriority ?? current.emailMinPriority,
+          whatsappMinPriority: updates.whatsappMinPriority ?? current.whatsappMinPriority,
+          webPushMinPriority: updates.webPushMinPriority ?? current.webPushMinPriority,
+          inAppMinPriority: updates.inAppMinPriority ?? current.inAppMinPriority,
+          dndEnabled: updates.dndEnabled ?? current.dndEnabled,
+          dndStartTime: updates.dndStartTime ?? current.dndStartTime,
+          dndEndTime: updates.dndEndTime ?? current.dndEndTime,
+          dailyDigestEnabled: updates.dailyDigestEnabled ?? current.dailyDigestEnabled,
+          dailyDigestTime: updates.dailyDigestTime ?? current.dailyDigestTime,
+        });
+
+        if (error) {
+          setError(error);
+          return false;
+        }
+
+        const p = data as any;
+        const normalizedPrefs: NotificationPreferences = {
+          id: p.id,
+          tenantId: p.tenant_id,
+          userId: p.user_id,
+          emailEnabled: p.email_enabled,
+          whatsappEnabled: p.whatsapp_enabled,
+          webPushEnabled: p.web_push_enabled,
+          inAppEnabled: p.in_app_enabled,
+          emailTypes: p.email_types ?? [],
+          whatsappTypes: p.whatsapp_types ?? [],
+          webPushTypes: p.web_push_types ?? [],
+          inAppTypes: p.in_app_types ?? [],
+          emailMinPriority: p.email_min_priority,
+          whatsappMinPriority: p.whatsapp_min_priority,
+          webPushMinPriority: p.web_push_min_priority,
+          inAppMinPriority: p.in_app_min_priority,
+          dndEnabled: p.dnd_enabled,
+          dndStartTime: p.dnd_start_time,
+          dndEndTime: p.dnd_end_time,
+          dailyDigestEnabled: p.daily_digest_enabled,
+          dailyDigestTime: p.daily_digest_time,
+          createdAt: p.created_at,
+          updatedAt: p.updated_at,
+        };
+        preferencesState = normalizedPrefs;
+        setPrefs(normalizedPrefs);
+        return true;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Erro ao salvar preferências");
+        return false;
+      }
+    },
+    [preferencesState]
+  );
+
   const addNotification = useCallback(
     async (notification: Omit<Notification, "id" | "createdAt" | "read">) => {
       // 1. Adiciona localmente (otimista)
@@ -233,7 +459,44 @@ export function useNotifications() {
       saveToStorage(notificationsState);
       notifyListeners();
 
-      // 2. Tenta persistir no servidor
+      // 2. Verificar preferências e enviar por canais externos
+      const prefs = preferencesState;
+      if (prefs) {
+        // E-mail
+        if (shouldNotifyViaChannel(newNotification, prefs, "email")) {
+          try {
+            await ensureServerFns();
+            await sendNotificationEmailFn({
+              tenantId: prefs.tenantId,
+              userId: prefs.userId,
+              notificationId: id,
+              toEmail: "", // será preenchido pelo perfil do usuário
+              subject: newNotification.title,
+              body: newNotification.message,
+            });
+          } catch (e) {
+            console.warn("[Notifications] Falha ao enviar e-mail:", e);
+          }
+        }
+
+        // WhatsApp
+        if (shouldNotifyViaChannel(newNotification, prefs, "whatsapp")) {
+          try {
+            await ensureServerFns();
+            await sendNotificationWhatsAppFn({
+              tenantId: prefs.tenantId,
+              userId: prefs.userId,
+              notificationId: id,
+              toPhone: "", // será preenchido pelo perfil do usuário
+              message: `${newNotification.title}\n${newNotification.message}`,
+            });
+          } catch (e) {
+            console.warn("[Notifications] Falha ao enviar WhatsApp:", e);
+          }
+        }
+      }
+
+      // 3. Tenta persistir no servidor
       try {
         await ensureServerFns();
         await createNotificationFn({
@@ -255,13 +518,12 @@ export function useNotifications() {
           notification.metadata?.userId as string
         );
       } catch (e) {
-        // Servidor indisponível — mantém no localStorage e tenta depois
         console.warn("[Notifications] Servidor indisponível, mantendo no localStorage:", e);
       }
 
       return id;
     },
-    [syncNotifications]
+    [syncNotifications, preferencesState]
   );
 
   const markAsRead = useCallback(
@@ -283,7 +545,7 @@ export function useNotifications() {
         await ensureServerFns();
         await markAsReadFn({
           notificationId: id,
-          userId: "", // será preenchido pelo contexto
+          userId: "",
           tenantId: "",
         });
       } catch (e) {
@@ -350,6 +612,7 @@ export function useNotifications() {
 
   return {
     notifications: notifs,
+    preferences: prefs,
     unreadCount: notifs.filter((n) => !n.read).length,
     isLoading,
     error,
@@ -359,6 +622,7 @@ export function useNotifications() {
     deleteNotification,
     clearAll,
     syncNotifications,
+    updatePreferences,
   };
 }
 

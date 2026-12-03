@@ -60,6 +60,7 @@ import { expandNiches } from "@/lib/discovery/synonyms";
 import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
 import {
   suggestB2BSearchTerms,
+  suggestLookalikeSearch,
   interpretB2BSearchIntent,
   suggestB2BRegions,
   diagnoseB2BSearch,
@@ -204,6 +205,7 @@ export function DiscoveryPage() {
 
   // Evolução B2B: expansão progressiva + assistência de IA
   const suggestTermsFn = useServerFn(suggestB2BSearchTerms);
+  const suggestLookalikeFn = useServerFn(suggestLookalikeSearch);
   const interpretIntentFn = useServerFn(interpretB2BSearchIntent);
   const suggestRegionsFn = useServerFn(suggestB2BRegions);
   const diagnoseSearchFn = useServerFn(diagnoseB2BSearch);
@@ -225,6 +227,8 @@ export function DiscoveryPage() {
   >([]);
   const [aiBusy, setAiBusy] = useState<"" | "terms" | "intent">("");
   const [aiTerms, setAiTerms] = useState<string[]>([]);
+  const [lookalikeBusy, setLookalikeBusy] = useState(false);
+  const [lookalike, setLookalike] = useState<{ niches: string[]; cities: string[]; terms: string[]; basedOn: number } | null>(null);
   const [customTerm, setCustomTerm] = useState("");
   const [intentText, setIntentText] = useState("");
   const [intentPreview, setIntentPreview] = useState<{
@@ -727,6 +731,25 @@ export function DiscoveryPage() {
       toast.error("Não foi possível sugerir termos agora.");
     } finally {
       setAiBusy("");
+    }
+  }
+
+  async function runLookalike() {
+    if (!app.tenantId) { toast.error("Selecione uma empresa"); return; }
+    setLookalikeBusy(true);
+    try {
+      const r = await suggestLookalikeFn({ data: { tenantId: app.tenantId } });
+      if ((r as any).error) { toast.error((r as any).error); return; }
+      const s = (r as any).suggestions;
+      setLookalike(s);
+      if (s?.terms?.length) {
+        setAiTerms((prev) => [...new Set([...prev, ...s.terms])].slice(0, 40));
+      }
+      toast.success(s?.basedOn ? `Sugest?es geradas com base em ${s.basedOn} cliente(s) ganho(s).` : "Sem clientes ganhos suficientes para lookalike.");
+    } catch {
+      toast.error("N?o foi poss?vel gerar lookalike agora.");
+    } finally {
+      setLookalikeBusy(false);
     }
   }
 
@@ -1270,7 +1293,12 @@ export function DiscoveryPage() {
         data: { tenantId: app.tenantId, leads: chosen as never },
       });
       if (r.error) toast.error(r.error);
-      else toast.success(`${r.saved} lead(s) salvos no seu espaço`);
+      else {
+        const parts = [`${r.saved} salvos`];
+        if ((r as any).alreadyInFunnel) parts.push(`${(r as any).alreadyInFunnel} já no funil`);
+        if ((r as any).alreadyInDiscovery) parts.push(`${(r as any).alreadyInDiscovery} já na descoberta`);
+        toast.success(parts.join(" · "));
+      }
     } catch {
       toast.error("Não foi possível salvar.");
     } finally {

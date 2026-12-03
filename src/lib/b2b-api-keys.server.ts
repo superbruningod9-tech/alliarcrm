@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { B2BContext } from "./b2b.server";
+import { logSecurityAudit } from "@/lib/security/audit.server";
 
 function isMissingTableError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
@@ -39,6 +40,7 @@ export async function issueB2BApiKey(context: B2BContext, tenantId: string, name
     if (isMissingTableError(error)) throw Error("API keys indisponíveis: aplique a migration 20261130_b2b_api_keys.sql.");
     throw error;
   }
+  void logSecurityAudit({ tenantId, actorUserId: context.userId, route: "/b2b/api-keys", action: "b2b_api_key_issue", outcome: "ok", meta: { keyId: data.id, prefix } });
   return { id: data.id, key: raw, prefix, createdAt: data.created_at };
 }
 
@@ -80,6 +82,7 @@ export async function revokeB2BApiKey(context: B2BContext, tenantId: string, key
     if (isMissingTableError(error)) return { revoked: false };
     throw error;
   }
+  void logSecurityAudit({ tenantId, actorUserId: context.userId, route: "/b2b/api-keys", action: "b2b_api_key_revoke", outcome: "ok", meta: { keyId } });
   return { revoked: true };
 }
 

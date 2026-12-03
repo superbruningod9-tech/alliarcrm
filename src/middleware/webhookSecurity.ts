@@ -86,10 +86,12 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Cache-Control": "no-store",
 };
 
-export function jsonError(status: number, message: string): Response {
+export function jsonError(status: number, message: string, extraHeaders?: Record<string, string>): Response {
+  const headers: Record<string, string> = { ...SECURITY_HEADERS, ...(extraHeaders ?? {}) };
+  if (status === 429 && !headers["Retry-After"]) headers["Retry-After"] = "60";
   return new Response(JSON.stringify({ error: message }), {
     status,
-    headers: SECURITY_HEADERS,
+    headers,
   });
 }
 

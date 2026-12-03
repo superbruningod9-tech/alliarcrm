@@ -16,7 +16,7 @@ export async function handleB2BApi(request: Request, action: 'enrich' | 'jobs' |
   const apiKey = request.headers.get('x-b2b-api-key')?.slice(0, 24) || 'anon';
   if (!(await checkWebhookRateLimit(`b2b:${action}:${ip}:${apiKey}`, 60, 60_000))) {
     void logSecurityAudit({ route: `/api/public/b2b/${action}`, action: `b2b_${action}`, outcome: "denied", reason: "rate_limit", ip });
-    return Response.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'no-store' } });
+    return Response.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } });
   }
 
   try {

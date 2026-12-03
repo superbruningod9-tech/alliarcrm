@@ -10,6 +10,7 @@ import {
   readRawBodyWithLimit,
   timingSafeStringEqual,
 } from "@/middleware/webhookSecurity";
+import { logSecurityAudit } from "@/lib/security/audit.server";
 
 type PaymentGateway = "kiwify" | "hotmart" | "asaas" | "stripe" | "mercadopago";
 
@@ -231,6 +232,7 @@ export const Route = createFileRoute("/api/public/webhooks/payment")({
         const tenantId = getTenantId(request);
         const ip = getClientIp(request);
         if (!checkWebhookRateLimit(`payment:${tenantId}:${ip}`, 60, 60_000)) {
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "denied", reason: "rate_limit", ip });
           return jsonError(429, "Too many requests");
         }
 
@@ -251,9 +253,11 @@ export const Route = createFileRoute("/api/public/webhooks/payment")({
         if (!gateway) return jsonError(400, "Gateway n?o reconhecido");
 
         if (getGatewaySecrets(gateway).length === 0) {
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "denied", reason: "not_configured", ip, meta: { gateway } });
           return jsonError(503, `Webhook ${gateway} n?o configurado`);
         }
         if (!isAuthorized(request, raw, gateway)) {
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "denied", reason: "invalid_signature", ip, meta: { gateway } });
           return jsonError(401, "Invalid webhook signature/token");
         }
 
@@ -270,10 +274,11 @@ export const Route = createFileRoute("/api/public/webhooks/payment")({
         const eventKey = `${gateway}:${safeOrderId || payloadHash(raw)}:${eventName.toLowerCase()}`;
         const reserve = await reserveIdempotency(tenantId, `payment:${gateway}`, eventKey, payloadHash(raw));
         if (!reserve.ok) return reserve.response;
-        if (reserve.duplicate) return jsonSuccess({ ok: true, duplicate: true });
+        if (reserve.duplicate) { void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "duplicate", ip, meta: { gateway } }); return jsonSuccess({ ok: true, duplicate: true }); }
 
         if (!isApprovedEvent(gateway, eventName, body)) {
           await markIdempotency(tenantId, `payment:${gateway}`, eventKey, "ignored", 200);
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "ignored", reason: "event_not_approved", ip, meta: { gateway, event: eventName } });
           return jsonSuccess({ ok: true, ignored: true, reason: "event_not_approved" });
         }
 
@@ -290,10 +295,12 @@ export const Route = createFileRoute("/api/public/webhooks/payment")({
             paymentMethod,
           });
           await markIdempotency(tenantId, `payment:${gateway}`, eventKey, "processed", 200);
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "ok", ip, meta: { gateway, orderId: safeOrderId } });
           return jsonSuccess(result);
         } catch (err) {
           console.error("[payment webhook] processing error", err);
           await markIdempotency(tenantId, `payment:${gateway}`, eventKey, "failed", 500, String(err));
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "error", reason: "processing_failed", ip, meta: { gateway } });
           return jsonError(500, "Internal processing error");
         }
       },

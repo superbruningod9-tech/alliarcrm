@@ -2,6 +2,7 @@ import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/r
 
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { SECURITY_HEADERS } from "@/lib/security/headers";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
@@ -18,15 +19,7 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
   }
 });
 
-// Proteção global de segurança: cabeçalhos e rate limiting por IP (mitigação de abuso).
-const SECURITY_HEADERS: Record<string, string> = {
-  "X-Content-Type-Options": "nosniff",
-  "X-Frame-Options": "DENY",
-  "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy": "camera=(self), microphone=(self), geolocation=(self), payment=(self), usb=(), magnetometer=(), gyroscope=(), accelerometer=()",
-  "Content-Security-Policy":
-    "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: blob: https:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https: wss:; object-src 'none'",
-};
+// Headers centralizados em src/lib/security/headers.ts
 
 const rateLimitStore = new Map<string, { count: number; reset: number }>();
 const RATE_LIMIT_MAX = Number(process.env["RATE_LIMIT_MAX_REQUESTS"]) || 120;

@@ -11,6 +11,7 @@ import {
   timingSafeStringEqual,
   verifyHmacSha256Signature,
 } from "@/middleware/webhookSecurity";
+import { logSecurityAudit } from "@/lib/security/audit.server";
 
 const metaAdsSchema = z.object({
   leadName: z.string().trim().min(1).max(200),
@@ -69,7 +70,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-ads")({
       POST: async ({ request }) => {
         const tenantId = getTenantId(request);
         const ip = getClientIp(request);
-        if (!checkWebhookRateLimit(`meta-ads:${tenantId}:${ip}`, 60, 60_000)) return jsonError(429, "Too many requests");
+        if (!checkWebhookRateLimit(`meta-ads:${tenantId}:${ip}`, 60, 60_000)) { void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-ads", action: "meta_ads_webhook", outcome: "denied", reason: "rate_limit", ip }); return jsonError(429, "Too many requests"); }
 
         const rawBody = await readRawBodyWithLimit(request, 1_048_576);
         if (!rawBody.ok) return rawBody.response;
@@ -88,9 +89,9 @@ export const Route = createFileRoute("/api/public/webhooks/meta-ads")({
         } else if (appSecret || apiToken) {
           authed = false;
         } else {
-          return jsonError(503, "Webhook n?o configurado");
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-ads", action: "meta_ads_webhook", outcome: "denied", reason: "not_configured", ip }); return jsonError(503, "Webhook n?o configurado");
         }
-        if (!authed) return jsonError(401, "Unauthorized");
+        if (!authed) { void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-ads", action: "meta_ads_webhook", outcome: "denied", reason: "invalid_auth", ip }); return jsonError(401, "Unauthorized"); }
 
         let payload: unknown;
         try { payload = JSON.parse(raw); } catch { return jsonError(400, "Invalid JSON body"); }
@@ -99,7 +100,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-ads")({
 
         const eventKey = parsed.data.eventId || `${parsed.data.leadPhone}:${parsed.data.leadEmail}:${parsed.data.campaignName || ""}:${parsed.data.formId || ""}`.slice(0, 300);
         const dedupe = await reserve(tenantId, eventKey);
-        if (dedupe.duplicate) return jsonSuccess({ ok: true, duplicate: true });
+        if (dedupe.duplicate) { void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-ads", action: "meta_ads_webhook", outcome: "duplicate", ip }); return jsonSuccess({ ok: true, duplicate: true }); }
 
         try {
           const result = await processMetaAdsWebhook({
@@ -111,7 +112,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-ads")({
             ...(parsed.data.adName ? { adName: parsed.data.adName } : {}),
             ...(parsed.data.formId ? { formId: parsed.data.formId } : {}),
           });
-          return jsonSuccess({ ok: true, leadId: result.leadId });
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-ads", action: "meta_ads_webhook", outcome: "ok", ip, meta: { leadId: result.leadId } }); return jsonSuccess({ ok: true, leadId: result.leadId });
         } catch (e) {
           console.error("[meta-ads webhook]", e);
           return jsonError(500, "Webhook processing failed");

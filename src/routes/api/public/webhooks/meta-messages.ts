@@ -8,6 +8,7 @@ import {
   timingSafeStringEqual,
   verifyHmacSha256Signature,
 } from "@/middleware/webhookSecurity";
+import { logSecurityAudit } from "@/lib/security/audit.server";
 
 function extractMessageId(body: any): string | null {
   const msgs = body?.entry?.[0]?.changes?.[0]?.value?.messages;
@@ -40,13 +41,14 @@ export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
       POST: async ({ request }) => {
         const ip = getClientIp(request);
         if (!checkWebhookRateLimit(`meta-msg:${ip}`, 120, 60_000)) {
+          void logSecurityAudit({ route: "/api/public/webhooks/meta-messages", action: "meta_messages_webhook", outcome: "denied", reason: "rate_limit", ip });
           return jsonError(429, "Too many requests");
         }
 
         const secret = process.env["META_APP_SECRET"];
         if (!secret) {
           // Falha expl?cita: n?o aceitar webhook sem segredo configurado.
-          return jsonError(503, "Webhook n?o configurado");
+          void logSecurityAudit({ route: "/api/public/webhooks/meta-messages", action: "meta_messages_webhook", outcome: "denied", reason: "not_configured", ip }); return jsonError(503, "Webhook n?o configurado");
         }
 
         const rawBody = await readRawBodyWithLimit(request, 1_048_576);
@@ -54,7 +56,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
         const raw = rawBody.text;
 
         if (!verifyHmacSha256Signature(raw, request.headers.get("x-hub-signature-256"), secret)) {
-          return jsonError(401, "Invalid signature");
+          void logSecurityAudit({ route: "/api/public/webhooks/meta-messages", action: "meta_messages_webhook", outcome: "denied", reason: "invalid_signature", ip }); return jsonError(401, "Invalid signature");
         }
 
         let body: any;
@@ -65,7 +67,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
         }
 
         const tenantId = process.env["META_WEBHOOK_TENANT_ID"];
-        if (!tenantId) return jsonError(503, "Webhook tenant n?o configurado");
+        if (!tenantId) void logSecurityAudit({ route: "/api/public/webhooks/meta-messages", action: "meta_messages_webhook", outcome: "denied", reason: "tenant_not_configured", ip }); return jsonError(503, "Webhook tenant n?o configurado");
 
         // Idempot?ncia best-effort por message id (Meta pode reenviar).
         const mid = extractMessageId(body);
@@ -77,7 +79,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
               .select("id")
               .eq("wa_id", mid)
               .maybeSingle();
-            if (existing?.id) return jsonSuccess({ ok: true, duplicate: true });
+            if (existing?.id) { void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-messages", action: "meta_messages_webhook", outcome: "duplicate", ip }); return jsonSuccess({ ok: true, duplicate: true }); }
           } catch {
             // Se a checagem falhar, segue com upsert ignoreDuplicates abaixo.
           }
@@ -157,6 +159,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
               }
             }
           }
+          void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-messages", action: "meta_messages_webhook", outcome: "ok", ip });
           return jsonSuccess({ ok: true });
         } catch (e) {
           console.error("[meta-messages webhook]", e);

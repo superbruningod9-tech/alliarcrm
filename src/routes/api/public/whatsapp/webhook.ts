@@ -1,10 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { verifyWebhookRequest } from "@lovable.dev/webhooks-js";
+import { checkWebhookRateLimit, getClientIp, jsonError } from "@/middleware/webhookSecurity";
 
 export const Route = createFileRoute("/api/public/whatsapp/webhook")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const ip = getClientIp(request);
+        if (!checkWebhookRateLimit(`whatsapp-webhook:${ip}`, 120, 60_000)) {
+          return jsonError(429, "Too many requests");
+        }
         const secret = process.env['WHATSAPP_API_KEY'];
         if (!secret) return new Response("not configured", { status: 503 });
         const delivery = request.headers.get("X-Lovable-Delivery"), event = request.headers.get("X-Lovable-Event");

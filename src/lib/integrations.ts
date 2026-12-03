@@ -1,4 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
+
+async function getServerDb() {
+  if (typeof window !== "undefined") return supabase as any;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin as any;
+}
 import { persistTicket, generateClientPortalLink } from "./alliar-modules";
 
 export interface WebhookLog {
@@ -191,11 +197,12 @@ export async function processPaymentWebhook(params: {
 }) {
   const { tenantId, gateway, customerName, customerPhone, customerEmail, amount, orderId, paymentMethod = "PIX" } = params;
   const settings = loadIntegrationSettings(tenantId);
+  const db = await getServerDb();
 
   // 1. Encontra ou cria lead
   let leadId = "";
   try {
-    const { data: existingLeads } = await supabase
+    const { data: existingLeads } = await db
       .from("leads")
       .select("id, contact_id, contacts(name, phone)")
       .eq("tenant_id", tenantId);
@@ -208,14 +215,14 @@ export async function processPaymentWebhook(params: {
     if (match) {
       leadId = match.id;
       if (settings.autoMoveToGanho) {
-        await supabase
+        await db
           .from("leads")
           .update({ stage: "ganho", value: amount, updated_at: new Date().toISOString() })
           .eq("id", match.id);
       }
     } else {
       // Cria novo lead e move para ganho
-      const { data: newId } = await supabase.rpc("create_lead", {
+      const { data: newId } = await db.rpc("create_lead", {
         t: tenantId,
         contact_name: customerName,
         contact_company: customerName,
@@ -240,7 +247,7 @@ export async function processPaymentWebhook(params: {
   // 2. Registra na timeline do lead
   if (leadId) {
     try {
-      await supabase.from("lead_events").insert({
+      await db.from("lead_events").insert({
         tenant_id: tenantId,
         lead_id: leadId,
         kind: "pix",
@@ -268,7 +275,7 @@ export async function processPaymentWebhook(params: {
       const welcomeMsg = `Olá, ${customerName}! 🎉 Seu pagamento de R$ ${amount.toFixed(2)} foi confirmado com sucesso!\n\nSeu acesso ao Portal do Cliente Alliar já está liberado (sem senha): ${magicLinkUrl}\n\nPor lá você acompanha a implantação, emite recibos e fala com nosso suporte. Seja muito bem-vindo(a)!`;
 
       try {
-        await supabase.from("whatsapp_messages").insert({
+        await db.from("whatsapp_messages").insert({
           tenant_id: tenantId,
           lead_id: leadId || null,
           phone: customerPhone.replace(/\D/g, ""),
@@ -317,11 +324,12 @@ export async function processMetaAdsWebhook(params: {
   formId?: string;
 }) {
   const { tenantId, leadName, leadPhone, leadEmail, campaignName, adName, formId } = params;
+  const db = await getServerDb();
 
   // Cria lead no funil na etapa 'novo'
   let leadId = "";
   try {
-    const { data: newId, error } = await supabase.rpc("create_lead", {
+    const { data: newId, error } = await db.rpc("create_lead", {
       t: tenantId,
       contact_name: leadName,
       contact_company: campaignName ? `Meta Ads: ${campaignName}` : "Anúncio Instagram/Facebook",
@@ -332,7 +340,7 @@ export async function processMetaAdsWebhook(params: {
     if (!error && newId) {
       leadId = newId;
 
-      await supabase.from("lead_events").insert({
+      await db.from("lead_events").insert({
         tenant_id: tenantId,
         lead_id: newId,
         kind: "msg",

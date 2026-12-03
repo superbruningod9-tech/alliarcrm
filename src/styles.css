@@ -442,6 +442,34 @@ html[data-theme="mint-glass"] body {
   animation: alliar-fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* ========================================================================= */
+/* STAGGERED ENTRANCE ANIMATION - para listas de resultados animadas         */
+/* cada item tem um delay baseado no índice para efeito cascata              */
+/* ========================================================================= */
+@keyframes alliar-stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.alliar-stagger-in {
+  animation: alliar-stagger-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.alliar-stagger-in-1 { animation-delay: 0.05s; }
+.alliar-stagger-in-2 { animation-delay: 0.10s; }
+.alliar-stagger-in-3 { animation-delay: 0.15s; }
+.alliar-stagger-in-4 { animation-delay: 0.20s; }
+.alliar-stagger-in-5 { animation-delay: 0.25s; }
+.alliar-stagger-in-6 { animation-delay: 0.30s; }
+.alliar-stagger-in-7 { animation-delay: 0.35s; }
+.alliar-stagger-in-8 { animation-delay: 0.40s; }
+
 .alliar-card-hover {
   transition:
     transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),

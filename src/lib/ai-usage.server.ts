@@ -353,6 +353,11 @@ return markdown;
  * @param format - 'markdown' | 'text' | 'json'
  * @returns Objeto com o relatório no formato solicitado
  */
+/** Função helper para exportar relatório (para uso em automações/crons)
+ * @param report - Relatório markdown gerado por gerarRelatorioSemanalIA
+ * @param format - 'markdown' | 'text' | 'json'
+ * @returns Objeto com o relatório no formato solicitado
+ */
 export function formatarRelatorioParaExport(
   report: string,
   format: 'markdown' | 'text' | 'json' = 'markdown'

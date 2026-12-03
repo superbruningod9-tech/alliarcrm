@@ -2027,6 +2027,12 @@ export const suggestLookalikeSearch = createServerFn({ method: "POST" })
     const topNiches = [...nicheCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k])=>k);
     const topCities = [...cityCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>k);
     const terms = topNiches.slice(0,5);
+    const reasons = [
+      won.length ? `${won.length} cliente(s) ganho(s) analisados` : null,
+      topNiches[0] ? `Nicho recorrente: ${topNiches[0]}` : null,
+      topCities[0] ? `Cidade recorrente: ${topCities[0]}` : null,
+      profiles.length ? `${profiles.length} perfil(is) com CNAE usados` : null,
+    ].filter(Boolean) as string[];
 
     return {
       error: null,
@@ -2035,6 +2041,7 @@ export const suggestLookalikeSearch = createServerFn({ method: "POST" })
         cities: topCities,
         terms,
         basedOn: won.length,
+        reasons,
       },
     };
   });

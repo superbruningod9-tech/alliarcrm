@@ -176,6 +176,10 @@ export function DiscoveryPage() {
     | "sem_site"
     | "sem_whatsapp"
     | "bem_avaliados"
+    | "sem_https"
+    | "site_fora_ar"
+    | "recem_abertas"
+    | "prontos_acao"
   >("todos");
   const [sortMode, setSortMode] = useState<SortMode>("recomendada");
   const [relatedCategories, setRelatedCategories] = useState<string[]>([]);
@@ -218,6 +222,7 @@ export function DiscoveryPage() {
   const progressiveCancelRef = useRef(false);
   const [campaignBusy, setCampaignBusy] = useState(false);
   const [campaignProgress, setCampaignProgress] = useState<{ done: number; total: number; term: string } | null>(null);
+  const [campaignMaxTerms, setCampaignMaxTerms] = useState(6);
   const [progressLog, setProgressLog] = useState<
     {
       radiusKm: number;
@@ -470,6 +475,19 @@ export function DiscoveryPage() {
       filtered = filtered.filter((l) => !(l.phones ?? []).some((p) => p.whatsappLikely) && (l.phones ?? []).length > 0);
     else if (contactFilter === "bem_avaliados")
       filtered = filtered.filter((l) => (l.rating ?? 0) >= 4.2 && (l.reviewsCount ?? 0) >= 5);
+    else if (contactFilter === "sem_https")
+      filtered = filtered.filter((l) => Boolean(l.website) && l.siteDiagnosis?.https === false);
+    else if (contactFilter === "site_fora_ar")
+      filtered = filtered.filter((l) => l.siteDiagnosis?.accessible === false);
+    else if (contactFilter === "recem_abertas")
+      filtered = filtered.filter((l) => {
+        const d = l.fiscal?.abertura || (l.fiscal as any)?.dataAbertura;
+        if (!d) return false;
+        const dt = new Date(d).getTime();
+        return Number.isFinite(dt) && (Date.now() - dt) < 365 * 24 * 60 * 60 * 1000;
+      });
+    else if (contactFilter === "prontos_acao")
+      filtered = filtered.filter((l) => ((l.phones ?? []).length > 0 || (l.emails ?? []).length > 0) && !isInFunnel(l) && (l.score ?? 0) >= 45);
     else if (contactFilter === "melhor_qualidade")
       filtered = [...filtered].sort(
         (a, b) => (b.completeness?.overallScore ?? 0) - (a.completeness?.overallScore ?? 0),
@@ -573,7 +591,7 @@ export function DiscoveryPage() {
       ...niche.split(",").map((s) => s.trim()).filter(Boolean),
       ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c),
       ...aiTerms,
-    ])).filter(Boolean).slice(0, 8);
+    ])).filter(Boolean).slice(0, Math.max(2, Math.min(12, campaignMaxTerms)));
     if (base.length < 2) { toast.info("Adicione mais termos (ou use Sugest?es IA) para rodar campanha."); return; }
     const center = shape?.type==="circle"?shape.center:(CITIES[city]??Object.values(CITIES)[0]);
     const area = shape ?? { type: "circle" as const, center, radiusKm };
@@ -1320,14 +1338,25 @@ export function DiscoveryPage() {
   async function toPipeline() {
     let ok = 0;
     let skipped = 0;
+    let suppressed = 0;
     const normDomain = (u) => {
       if (!u) return "";
       try { return new URL(u.startsWith("http") ? u : `https://${u}`).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; }
     };
-    const existingPhones = new Set(app.leads.map((l) => (l.phone || "").replace(/\D/g, "").slice(-8)).filter((p) => p.length >= 8));
-    const existingCnpjs = new Set(app.leads.map((l) => (l.cnpj || "").replace(/\D/g, "")).filter(Boolean));
-    const existingEmails = new Set(app.leads.map((l) => (l.email || "").trim().toLowerCase()).filter(Boolean));
-    const existingDomains = new Set(app.leads.map((l) => normDomain((l as any).website || (l as any).site)).filter(Boolean));
+    const isLostStage = (s: unknown) => /perd|desqualif|lost|disqual/i.test(String(s || ""));
+    const lostCnpjs = new Set<string>(); const lostPhones = new Set<string>(); const lostEmails = new Set<string>(); const lostDomains = new Set<string>();
+    const existingPhones = new Set<string>(); const existingCnpjs = new Set<string>(); const existingEmails = new Set<string>(); const existingDomains = new Set<string>();
+    for (const l of (app.leads ?? [])) {
+      const c = String((l as any).cnpj || "").replace(/\D/g, "");
+      const p = String((l as any).phone || "").replace(/\D/g, "").slice(-8);
+      const e = String((l as any).email || "").trim().toLowerCase();
+      const d = normDomain((l as any).website || (l as any).site);
+      const lost = isLostStage((l as any).stage);
+      if (c) (lost ? lostCnpjs : existingCnpjs).add(c);
+      if (p.length >= 8) (lost ? lostPhones : existingPhones).add(p);
+      if (e) (lost ? lostEmails : existingEmails).add(e);
+      if (d) (lost ? lostDomains : existingDomains).add(d);
+    }
 
     for (const l of chosen) {
       const cleanCnpj = (l.cnpj || "").replace(/\D/g, "");
@@ -1335,6 +1364,13 @@ export function DiscoveryPage() {
       const cleanPhone = (phone?.e164 || "").replace(/\D/g, "").slice(-8);
       const email = (l.emails[0]?.value || "").trim().toLowerCase();
       const domain = normDomain(l.website);
+
+      const isSuppressed =
+        (cleanCnpj && lostCnpjs.has(cleanCnpj)) ||
+        (cleanPhone.length >= 8 && lostPhones.has(cleanPhone)) ||
+        (email && lostEmails.has(email)) ||
+        (domain && lostDomains.has(domain));
+      if (isSuppressed) { suppressed++; continue; }
 
       const isDup =
         (cleanCnpj && existingCnpjs.has(cleanCnpj)) ||
@@ -1371,9 +1407,12 @@ export function DiscoveryPage() {
         ok++;
       } catch {}
     }
-    if (ok && skipped) toast.success(`${ok} lead(s) enviados ao funil. ${skipped} j? existiam (ignorados).`);
-    else if (ok) toast.success(`${ok} lead(s) novos enviados ao funil.`);
-    else toast.info(skipped ? `${skipped} lead(s) selecionados j? constam no funil.` : "Nenhum lead para enviar.");
+    const parts: string[] = [];
+    if (ok) parts.push(`${ok} enviado(s)`);
+    if (skipped) parts.push(`${skipped} j? no funil`);
+    if (suppressed) parts.push(`${suppressed} suprimido(s)/perdido(s)`);
+    if (ok) toast.success(parts.join(" ? "));
+    else toast.info(parts.length ? parts.join(" ? ") : "Nenhum lead para enviar.");
   }
 
   function csv() {
@@ -1561,16 +1600,26 @@ export function DiscoveryPage() {
             Parar expansão
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void runTermCampaign()}
-          disabled={campaignBusy || progressive || busy}
-          title="Roda buscas separadas por termo/sinônimo para aumentar volume (com dedupe)"
-        >
-          {campaignBusy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
-          {campaignBusy && campaignProgress ? `Campanha ${campaignProgress.done}/${campaignProgress.total}` : "Campanha por termos"}
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void runTermCampaign()}
+            disabled={campaignBusy || progressive || busy}
+            title="Roda buscas separadas por termo/sinônimo para aumentar volume (com dedupe)"
+          >
+            {campaignBusy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
+            {campaignBusy && campaignProgress ? `Campanha ${campaignProgress.done}/${campaignProgress.total}` : "Campanha por termos"}
+          </Button>
+          <select
+            className="h-8 rounded border bg-background px-1 text-[11px]"
+            value={campaignMaxTerms}
+            onChange={(e) => setCampaignMaxTerms(Number(e.target.value))}
+            title="Limite de termos na campanha (controla custo/tempo)"
+          >
+            {[4,6,8,10,12].map((n) => <option key={n} value={n}>{n} termos</option>)}
+          </select>
+        </div>
         <label
           className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-[11px] cursor-pointer"
           title="Serper e Firecrawl podem gerar cobrança por consulta. Só são usados se você tiver chave salva no backend e marcar esta opção."
@@ -2261,6 +2310,7 @@ export function DiscoveryPage() {
                     <p className="font-semibold text-emerald-700">Baseado em {lookalike.basedOn} cliente(s) ganho(s)</p>
                     {lookalike.niches.length > 0 && <p><span className="text-muted-foreground">Nichos:</span> {lookalike.niches.slice(0,5).join(", ")}</p>}
                     {lookalike.cities.length > 0 && <p><span className="text-muted-foreground">Cidades:</span> {lookalike.cities.slice(0,5).join(", ")}</p>}
+                    {(lookalike as any).reasons?.length > 0 && <p className="text-muted-foreground">{(lookalike as any).reasons.join(" · ")}</p>}
                   </div>
                 )}
                 {aiTerms.length > 0 && (
@@ -2777,6 +2827,9 @@ export function DiscoveryPage() {
               <span><strong className="text-foreground">{displayedLeads.length}</strong> exibidos</span>
               <span>• <strong className="text-emerald-600">{displayedLeads.filter((l) => !isInFunnel(l)).length}</strong> novos no funil</span>
               <span>• <strong className="text-slate-600">{displayedLeads.filter((l) => isInFunnel(l)).length}</strong> já no CRM</span>
+              <span>• <strong className="text-green-600">{displayedLeads.filter((l) => (l.phones ?? []).some((p) => p.whatsappLikely)).length}</strong> c/ WhatsApp</span>
+              <span>• <strong className="text-sky-600">{displayedLeads.filter((l) => (l.emails ?? []).length > 0).length}</strong> c/ e-mail</span>
+              <span>• <strong className="text-amber-600">{displayedLeads.filter((l) => (l.score ?? 0) >= 60).length}</strong> score 60+</span>
               {sel.size > 0 && <span>• <strong className="text-primary">{sel.size}</strong> selecionados</span>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -2808,6 +2861,14 @@ export function DiscoveryPage() {
                 title="Seleciona leads com telefone ou e-mail"
               >
                 Prontos p/ contato
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSel(new Set(displayedLeads.filter((l) => ((l.phones ?? []).length > 0 || (l.emails ?? []).length > 0) && !isInFunnel(l) && (l.score ?? 0) >= 45).map((l) => l.key)))}
+                title="Seleciona leads acionáveis, novos no funil e com score mínimo"
+              >
+                Prontos p/ ação
               </Button>
 
               {/* BOTÃO ATUALIZAR PESQUISA (COMPLETO) */}
@@ -3107,6 +3168,10 @@ export function DiscoveryPage() {
                     "sem_site",
                     "sem_whatsapp",
                     "bem_avaliados",
+                    "sem_https",
+                    "site_fora_ar",
+                    "recem_abertas",
+                    "prontos_acao",
                   ] as const
                 ).map((f) => (
                   <button
@@ -3143,7 +3208,15 @@ export function DiscoveryPage() {
                                         ? "Sem WhatsApp"
                                         : f === "bem_avaliados"
                                           ? "Bem avaliados (4.2+)"
-                                          : f}
+                                          : f === "sem_https"
+                                            ? "Sem HTTPS"
+                                            : f === "site_fora_ar"
+                                              ? "Site fora do ar"
+                                              : f === "recem_abertas"
+                                                ? "Recém-abertas (<1 ano)"
+                                                : f === "prontos_acao"
+                                                  ? "Prontos p/ ação"
+                                                  : f}
                   </button>
                 ))}
               </div>
@@ -3448,6 +3521,21 @@ export function DiscoveryPage() {
                           </div>
                         )}
                       </div>
+
+                      {/* Evidências / Proveniência */}
+                      {l.fieldSources && Object.keys(l.fieldSources).length > 0 && (
+                        <div className="mt-2 rounded-lg border bg-muted/20 p-2 text-[10.5px]">
+                          <div className="font-semibold text-muted-foreground mb-1">Evidências por campo</div>
+                          <div className="space-y-0.5">
+                            {Object.entries(l.fieldSources).slice(0, 6).map(([field, meta]: any) => (
+                              <div key={field} className="flex items-center justify-between gap-2">
+                                <span className="text-muted-foreground truncate">{field}</span>
+                                <span className="truncate text-foreground/80">{String(meta?.source || meta?.sources?.[0] || "—")}{meta?.confidence ? ` · ${meta.confidence}` : ""}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       {/* Informações de contato e canais segregados */}
                       <div className="mt-3 space-y-1.5 text-xs border-t pt-2.5">

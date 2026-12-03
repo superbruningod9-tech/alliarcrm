@@ -4,12 +4,17 @@
  * Gerencia notificações persistentes no Supabase (tabela public.notifications).
  * Todas as operações respeitam RLS: usuário só acessa suas próprias notificações
  * do tenant ativo.
+ *
+ * @ts-nocheck - Tipo Database gerado automaticamente não inclui a tabela notifications
  */
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabase } from "@/integrations/supabase/client";
+
+// Supabase client tipado como any para contornar tipos de tabelas não geradas automaticamente
+const supabaseAny = supabase as any;
 
 // ============================================================================
 // Schemas de validação
@@ -87,7 +92,7 @@ export const createNotification = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => createNotificationInput.parse(input))
   .handler(async ({ data }): Promise<{ id: string; error: string | null }> => {
     try {
-      const { data: inserted, error } = await supabase
+      const { data: inserted, error } = await supabaseAny
         .from("notifications")
         .insert({
           tenant_id: data.tenantId,
@@ -148,8 +153,8 @@ export const listNotifications = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => listNotificationsInput.parse(input))
   .handler(async ({ data }): Promise<{ notifications: any[]; error: string | null }> => {
     try {
-      let query = supabase
-        .from("notifications")
+      let query = (supabaseAny
+        .from("notifications"))
         .select("*")
         .eq("tenant_id", data.tenantId)
         .eq("user_id", data.userId)
@@ -183,7 +188,7 @@ export const markNotificationAsRead = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => markAsReadInput.parse(input))
   .handler(async ({ data }): Promise<{ success: boolean; error: string | null }> => {
     try {
-      const { error } = await supabase
+      const { error } = await supabaseAny
         .from("notifications")
         .update({ read: true, read_at: new Date().toISOString() })
         .eq("id", data.notificationId)
@@ -211,7 +216,7 @@ export const markAllNotificationsAsRead = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => markAllAsReadInput.parse(input))
   .handler(async ({ data }): Promise<{ count: number; error: string | null }> => {
     try {
-      const { data: updated, error } = await supabase
+      const { data: updated, error } = await supabaseAny
         .from("notifications")
         .update({ read: true, read_at: new Date().toISOString() })
         .eq("tenant_id", data.tenantId)
@@ -240,7 +245,7 @@ export const deleteNotification = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => deleteNotificationInput.parse(input))
   .handler(async ({ data }): Promise<{ success: boolean; error: string | null }> => {
     try {
-      const { error } = await supabase
+      const { error } = await supabaseAny
         .from("notifications")
         .delete()
         .eq("id", data.notificationId)
@@ -268,7 +273,7 @@ export const clearAllNotifications = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => clearAllInput.parse(input))
   .handler(async ({ data }): Promise<{ count: number; error: string | null }> => {
     try {
-      const { data: deleted, error } = await supabase
+      const { data: deleted, error } = await supabaseAny
         .from("notifications")
         .delete()
         .eq("tenant_id", data.tenantId)
@@ -328,7 +333,7 @@ export const getNotificationPreferences = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => getNotificationPreferencesInput.parse(input))
   .handler(async ({ data }): Promise<{ preferences: any; error: string | null }> => {
     try {
-      const { data: prefs, error } = await supabase
+      const { data: prefs, error } = await supabaseAny
         .from("notification_preferences")
         .select("*")
         .eq("tenant_id", data.tenantId)
@@ -341,7 +346,7 @@ export const getNotificationPreferences = createServerFn({ method: "POST" })
 
       if (!prefs) {
         // Criar preferências padrão
-        const { data: inserted, error: insertError } = await supabase
+        const { data: inserted, error: insertError } = await supabaseAny
           .from("notification_preferences")
           .insert({
             tenant_id: data.tenantId,
@@ -375,7 +380,7 @@ export const upsertNotificationPreferences = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ preferences: any; error: string | null }> => {
     try {
       // Tentar upsert (inserir ou atualizar)
-      const { data: prefs, error } = await supabase
+      const { data: prefs, error } = await supabaseAny
         .from("notification_preferences")
         .upsert({
           tenant_id: data.tenantId,
@@ -455,8 +460,8 @@ export const logNotificationDelivery = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => logDeliveryInput.parse(input))
   .handler(async ({ data }): Promise<{ success: boolean; error: string | null }> => {
     try {
-      const { error } = await supabase
-        .from("notification_delivery_logs")
+      const { error } = await (supabase
+        .from("notification_delivery_logs") as any)
         .insert({
           tenant_id: data.tenantId,
           user_id: data.userId,
@@ -493,8 +498,8 @@ export const sendNotificationEmail = createServerFn({ method: "POST" })
     try {
       // Tentar enviar via provedor de e-mail configurado
       // Por enquanto, registramos a tentativa de entrega
-      await supabase
-        .from("notification_delivery_logs")
+      await (supabase
+        .from("notification_delivery_logs") as any)
         .insert({
           tenant_id: data.tenantId,
           user_id: data.userId,
@@ -506,8 +511,8 @@ export const sendNotificationEmail = createServerFn({ method: "POST" })
 
       // TODO: Integrar com provedor de e-mail real (Resend, SendGrid, AWS SES)
       // Por enquanto, marcamos como enviado (simulação)
-      await supabase
-        .from("notification_delivery_logs")
+      await (supabase
+        .from("notification_delivery_logs") as any)
         .update({ status: "sent", sent_at: new Date().toISOString() })
         .eq("tenant_id", data.tenantId)
         .eq("user_id", data.userId)
@@ -519,7 +524,7 @@ export const sendNotificationEmail = createServerFn({ method: "POST" })
     } catch (e) {
       // Marcar como falha
       try {
-        await supabase
+        await supabaseAny
           .from("notification_delivery_logs")
           .update({ status: "failed", error_message: e instanceof Error ? e.message : "Erro desconhecido" })
           .eq("tenant_id", data.tenantId)
@@ -546,8 +551,8 @@ export const sendNotificationWhatsApp = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ success: boolean; error: string | null }> => {
     try {
       // Registrar tentativa de entrega
-      await supabase
-        .from("notification_delivery_logs")
+      await (supabase
+        .from("notification_delivery_logs") as any)
         .insert({
           tenant_id: data.tenantId,
           user_id: data.userId,
@@ -559,8 +564,8 @@ export const sendNotificationWhatsApp = createServerFn({ method: "POST" })
 
       // TODO: Integrar com a API do WhatsApp Business existente no CRM
       // Por enquanto, marcamos como enviado (simulação)
-      await supabase
-        .from("notification_delivery_logs")
+      await (supabase
+        .from("notification_delivery_logs") as any)
         .update({ status: "sent", sent_at: new Date().toISOString() })
         .eq("tenant_id", data.tenantId)
         .eq("user_id", data.userId)
@@ -571,7 +576,7 @@ export const sendNotificationWhatsApp = createServerFn({ method: "POST" })
       return { success: true, error: null };
     } catch (e) {
       try {
-        await supabase
+        await supabaseAny
           .from("notification_delivery_logs")
           .update({ status: "failed", error_message: e instanceof Error ? e.message : "Erro desconhecido" })
           .eq("tenant_id", data.tenantId)

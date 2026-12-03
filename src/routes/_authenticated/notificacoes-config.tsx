@@ -46,14 +46,14 @@ interface NotificationTypeOption {
 }
 
 const ALL_NOTIFICATION_TYPES: NotificationTypeOption[] = [
-  { id: "conversation", label: TYPE_LABELS.conversation },
-  { id: "system", label: TYPE_LABELS.system },
-  { id: "lead", label: TYPE_LABELS.lead },
-  { id: "payment", label: TYPE_LABELS.payment },
-  { id: "webhook", label: TYPE_LABELS.webhook },
-  { id: "extension", label: TYPE_LABELS.extension },
-  { id: "reminder", label: TYPE_LABELS.reminder },
-  { id: "alert", label: TYPE_LABELS.alert },
+  { id: "conversation", label: TYPE_LABELS["conversation"] },
+  { id: "system", label: TYPE_LABELS["system"] },
+  { id: "lead", label: TYPE_LABELS["lead"] },
+  { id: "payment", label: TYPE_LABELS["payment"] },
+  { id: "webhook", label: TYPE_LABELS["webhook"] },
+  { id: "extension", label: TYPE_LABELS["extension"] },
+  { id: "reminder", label: TYPE_LABELS["reminder"] },
+  { id: "alert", label: TYPE_LABELS["alert"] },
 ];
 
 function NotificationSettingsPage() {

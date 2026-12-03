@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { checkWebhookRateLimit, getClientIp } from "@/middleware/webhookSecurity";
+import { logSecurityAudit } from "@/lib/security/audit.server";
 import { ingestLeads, ingestPayloadSchema, resolveTenantApiKey } from "@/lib/lead-ingest.server";
 
 function json(status: number, body: unknown) {
@@ -26,6 +27,7 @@ export const Route = createFileRoute("/api/public/leads/ingest")({
         try {
           const ip = getClientIp(request);
           if (!(await checkWebhookRateLimit(`lead-ingest:${ip}`, 60, 60_000))) {
+            void logSecurityAudit({ route: "/api/public/leads/ingest", action: "lead_ingest", outcome: "denied", reason: "rate_limit", ip });
             return json(429, { error: "Muitas requisi??es. Tente novamente em instantes." });
           }
           const contentLength = Number(request.headers.get("content-length") || 0);
@@ -35,7 +37,7 @@ export const Route = createFileRoute("/api/public/leads/ingest")({
 
           const token = getBearer(request);
           if (!token) {
-            return json(401, { error: "Missing Bearer API key (alk_...)." });
+            void logSecurityAudit({ route: "/api/public/leads/ingest", action: "lead_ingest", outcome: "denied", reason: "missing_key", ip }); return json(401, { error: "Missing Bearer API key (alk_...)." });
           }
 
           const key = await resolveTenantApiKey(token);
@@ -74,6 +76,15 @@ export const Route = createFileRoute("/api/public/leads/ingest")({
             source: parsed.data.source || "api_ingest",
           });
 
+          void logSecurityAudit({
+            tenantId: key.tenant_id,
+            actorKeyId: key.id,
+            route: "/api/public/leads/ingest",
+            action: "lead_ingest",
+            outcome: result.idempotent ? "duplicate" : "ok",
+            ip,
+            meta: { received: result.received, accepted: result.accepted, merged: result.merged, rejected: result.rejected },
+          });
           return json(result.idempotent ? 200 : 201, result);
         } catch (err) {
           console.error("[lead-ingest] erro:", err);

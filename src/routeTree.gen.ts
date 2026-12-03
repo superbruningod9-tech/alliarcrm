@@ -59,6 +59,7 @@ import { Route as ApiPublicB2bEnrichRouteImport } from './routes/api/public/b2b/
 import { Route as ApiPublicB2bJobsRouteImport } from './routes/api/public/b2b/jobs'
 import { Route as ApiPublicB2bMetricsRouteImport } from './routes/api/public/b2b/metrics'
 import { Route as ApiPublicLeadsIngestRouteImport } from './routes/api/public/leads/ingest'
+import { Route as ApiPublicSecurityCspReportRouteImport } from './routes/api/public/security/csp-report'
 import { Route as ApiPublicWebhooksMetaAdsRouteImport } from './routes/api/public/webhooks/meta-ads'
 import { Route as ApiPublicWebhooksMetaMessagesRouteImport } from './routes/api/public/webhooks/meta-messages'
 import { Route as ApiPublicWebhooksPaymentRouteImport } from './routes/api/public/webhooks/payment'
@@ -321,6 +322,12 @@ const ApiPublicLeadsIngestRoute = ApiPublicLeadsIngestRouteImport.update({
   path: '/api/public/leads/ingest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSecurityCspReportRoute =
+  ApiPublicSecurityCspReportRouteImport.update({
+    id: '/api/public/security/csp-report',
+    path: '/api/public/security/csp-report',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWebhooksMetaAdsRoute =
   ApiPublicWebhooksMetaAdsRouteImport.update({
     id: '/api/public/webhooks/meta-ads',
@@ -396,6 +403,7 @@ export interface FileRoutesByFullPath {
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
   '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
+  '/api/public/security/csp-report': typeof ApiPublicSecurityCspReportRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -451,6 +459,7 @@ export interface FileRoutesByTo {
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
   '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
+  '/api/public/security/csp-report': typeof ApiPublicSecurityCspReportRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -508,6 +517,7 @@ export interface FileRoutesById {
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
   '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
+  '/api/public/security/csp-report': typeof ApiPublicSecurityCspReportRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -565,6 +575,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
     | '/api/public/leads/ingest'
+    | '/api/public/security/csp-report'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -620,6 +631,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
     | '/api/public/leads/ingest'
+    | '/api/public/security/csp-report'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -676,6 +688,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
     | '/api/public/leads/ingest'
+    | '/api/public/security/csp-report'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -704,6 +717,7 @@ export interface RootRouteChildren {
   ApiPublicB2bJobsRoute: typeof ApiPublicB2bJobsRoute
   ApiPublicB2bMetricsRoute: typeof ApiPublicB2bMetricsRoute
   ApiPublicLeadsIngestRoute: typeof ApiPublicLeadsIngestRoute
+  ApiPublicSecurityCspReportRoute: typeof ApiPublicSecurityCspReportRoute
   ApiPublicWebhooksMetaAdsRoute: typeof ApiPublicWebhooksMetaAdsRoute
   ApiPublicWebhooksMetaMessagesRoute: typeof ApiPublicWebhooksMetaMessagesRoute
   ApiPublicWebhooksPaymentRoute: typeof ApiPublicWebhooksPaymentRoute
@@ -1062,6 +1076,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicLeadsIngestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/security/csp-report': {
+      id: '/api/public/security/csp-report'
+      path: '/api/public/security/csp-report'
+      fullPath: '/api/public/security/csp-report'
+      preLoaderRoute: typeof ApiPublicSecurityCspReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/meta-ads': {
       id: '/api/public/webhooks/meta-ads'
       path: '/api/public/webhooks/meta-ads'
@@ -1183,6 +1204,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicB2bJobsRoute: ApiPublicB2bJobsRoute,
   ApiPublicB2bMetricsRoute: ApiPublicB2bMetricsRoute,
   ApiPublicLeadsIngestRoute: ApiPublicLeadsIngestRoute,
+  ApiPublicSecurityCspReportRoute: ApiPublicSecurityCspReportRoute,
   ApiPublicWebhooksMetaAdsRoute: ApiPublicWebhooksMetaAdsRoute,
   ApiPublicWebhooksMetaMessagesRoute: ApiPublicWebhooksMetaMessagesRoute,
   ApiPublicWebhooksPaymentRoute: ApiPublicWebhooksPaymentRoute,

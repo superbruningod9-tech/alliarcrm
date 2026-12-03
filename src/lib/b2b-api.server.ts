@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { checkWebhookRateLimit, getClientIp } from '@/middleware/webhookSecurity';
+import { logSecurityAudit } from '@/lib/security/audit.server';
 import { b2bRequestContext, enrichB2B, enrichInput, jobsInput, listB2BJobs, metricB2B, tenantInput } from './b2b.server';
 import { authenticateB2BApiKey } from './b2b-api-keys.server';
 
@@ -14,6 +15,7 @@ export async function handleB2BApi(request: Request, action: 'enrich' | 'jobs' |
   const ip = getClientIp(request);
   const apiKey = request.headers.get('x-b2b-api-key')?.slice(0, 24) || 'anon';
   if (!(await checkWebhookRateLimit(`b2b:${action}:${ip}:${apiKey}`, 60, 60_000))) {
+    void logSecurityAudit({ route: `/api/public/b2b/${action}`, action: `b2b_${action}`, outcome: "denied", reason: "rate_limit", ip });
     return Response.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'no-store' } });
   }
 
@@ -23,7 +25,7 @@ export async function handleB2BApi(request: Request, action: 'enrich' | 'jobs' |
       context = await b2bRequestContext(request);
     } catch {
       context = await authenticateB2BApiKey(request);
-      if (!context) throw Error('Unauthorized');
+      if (!context) { void logSecurityAudit({ route: `/api/public/b2b/${action}`, action: `b2b_${action}`, outcome: 'denied', reason: 'unauthorized', ip }); throw Error('Unauthorized'); }
     }
     const url = new URL(request.url);
     if (action === 'enrich') {

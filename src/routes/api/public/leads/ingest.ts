@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { checkWebhookRateLimit, getClientIp } from "@/middleware/webhookSecurity";
 import { ingestLeads, ingestPayloadSchema, resolveTenantApiKey } from "@/lib/lead-ingest.server";
 
 function json(status: number, body: unknown) {
@@ -23,6 +24,10 @@ export const Route = createFileRoute("/api/public/leads/ingest")({
     handlers: {
       POST: async ({ request }) => {
         try {
+          const ip = getClientIp(request);
+          if (!checkWebhookRateLimit(`lead-ingest:${ip}`, 60, 60_000)) {
+            return json(429, { error: "Muitas requisi??es. Tente novamente em instantes." });
+          }
           const contentLength = Number(request.headers.get("content-length") || 0);
           if (contentLength > 250_000) {
             return json(413, { error: "Payload muito grande (máx. 250KB)." });

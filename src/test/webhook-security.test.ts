@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { timingSafeStringEqual, verifyHmacSha256Signature } from "@/middleware/webhookSecurity";
+import { createHmac } from "node:crypto";
+
+describe("webhook security helpers", () => {
+  it("timingSafeStringEqual returns true for equal strings", () => {
+    expect(timingSafeStringEqual("abc", "abc")).toBe(true);
+  });
+  it("timingSafeStringEqual returns false for different strings or nulls", () => {
+    expect(timingSafeStringEqual("abc", "abd")).toBe(false);
+    expect(timingSafeStringEqual("abc", "ab")).toBe(false);
+    expect(timingSafeStringEqual(null, "a")).toBe(false);
+    expect(timingSafeStringEqual("a", undefined)).toBe(false);
+  });
+  it("verifyHmacSha256Signature validates sha256 header", () => {
+    const secret = "topsecret";
+    const raw = JSON.stringify({ hello: "world" });
+    const sig = "sha256=" + createHmac("sha256", secret).update(raw, "utf8").digest("hex");
+    expect(verifyHmacSha256Signature(raw, sig, secret)).toBe(true);
+    expect(verifyHmacSha256Signature(raw, sig, "wrong")).toBe(false);
+    expect(verifyHmacSha256Signature(raw, "sha256=bad", secret)).toBe(false);
+    expect(verifyHmacSha256Signature(raw, null, secret)).toBe(false);
+  });
+});

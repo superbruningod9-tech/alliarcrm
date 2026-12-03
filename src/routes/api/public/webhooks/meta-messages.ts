@@ -1,112 +1,167 @@
 import { createFileRoute } from "@tanstack/react-router";
-import crypto from "node:crypto";
+import {
+  checkWebhookRateLimit,
+  getClientIp,
+  jsonError,
+  jsonSuccess,
+  readRawBodyWithLimit,
+  timingSafeStringEqual,
+  verifyHmacSha256Signature,
+} from "@/middleware/webhookSecurity";
 
-function verifySignature(secret: string, raw: string, header: string | null) {
-  if (!header?.startsWith("sha256=")) return false;
-  const expected = crypto.createHmac("sha256", secret).update(raw).digest("hex");
-  const got = header.slice("sha256=".length);
-  try {
-    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(got));
-  } catch {
-    return false;
-  }
+function extractMessageId(body: any): string | null {
+  const msgs = body?.entry?.[0]?.changes?.[0]?.value?.messages;
+  if (!Array.isArray(msgs)) return null;
+  const id = msgs.find((m: any) => typeof m?.id === "string")?.id;
+  return typeof id === "string" ? id.slice(0, 200) : null;
 }
 
 export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
   server: {
     handlers: {
       GET: async ({ request }) => {
+        const ip = getClientIp(request);
+        if (!checkWebhookRateLimit(`meta-msg-verify:${ip}`, 30, 60_000)) {
+          return jsonError(429, "Too many requests");
+        }
         const url = new URL(request.url);
         const mode = url.searchParams.get("hub.mode");
         const token = url.searchParams.get("hub.verify_token");
         const challenge = url.searchParams.get("hub.challenge");
         const verify = process.env["META_WEBHOOK_VERIFY_TOKEN"];
-        if (mode === "subscribe" && verify && token === verify) {
-          return new Response(challenge || "OK", { status: 200 });
+        if (mode === "subscribe" && verify && timingSafeStringEqual(token, verify)) {
+          return new Response(challenge ?? "", {
+            status: 200,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
         }
-        return new Response("Forbidden", { status: 403 });
+        return jsonError(403, "Forbidden");
       },
-
       POST: async ({ request }) => {
-        const raw = await request.text();
+        const ip = getClientIp(request);
+        if (!checkWebhookRateLimit(`meta-msg:${ip}`, 120, 60_000)) {
+          return jsonError(429, "Too many requests");
+        }
+
         const secret = process.env["META_APP_SECRET"];
-        if (secret && !verifySignature(secret, raw, request.headers.get("x-hub-signature-256"))) {
-          return new Response("unauthorized", { status: 401 });
+        if (!secret) {
+          // Falha expl?cita: n?o aceitar webhook sem segredo configurado.
+          return jsonError(503, "Webhook n?o configurado");
         }
 
-        let payload: any;
+        const rawBody = await readRawBodyWithLimit(request, 1_048_576);
+        if (!rawBody.ok) return rawBody.response;
+        const raw = rawBody.text;
+
+        if (!verifyHmacSha256Signature(raw, request.headers.get("x-hub-signature-256"), secret)) {
+          return jsonError(401, "Invalid signature");
+        }
+
+        let body: any;
         try {
-          payload = JSON.parse(raw);
+          body = JSON.parse(raw);
         } catch {
-          return new Response("bad request", { status: 400 });
+          return jsonError(400, "Invalid JSON");
         }
 
-        const tenantId = new URL(request.url).searchParams.get("t") || process.env["META_WEBHOOK_TENANT_ID"];
-        if (!tenantId) return new Response("tenant required", { status: 400 });
+        const tenantId = process.env["META_WEBHOOK_TENANT_ID"];
+        if (!tenantId) return jsonError(503, "Webhook tenant n?o configurado");
 
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const entries = Array.isArray(payload?.entry) ? payload.entry : [];
-
-        for (const entry of entries) {
-          const messaging = Array.isArray(entry?.messaging) ? entry.messaging : [];
-          for (const event of messaging) {
-            const senderId = String(event?.sender?.id || "");
-            const text = event?.message?.text;
-            if (!senderId || !text) continue;
-            const channel = payload?.object === "instagram" ? "instagram" : "facebook";
-
-            let contact: any = null;
-            try {
-              const byPhone = await supabaseAdmin
-                .from("contacts")
-                .select("id,tenant_id,phone")
-                .eq("tenant_id", tenantId)
-                .eq("phone", senderId)
-                .limit(1)
-                .maybeSingle();
-              contact = byPhone.data;
-            } catch {
-              contact = null;
-            }
-
-            let leadId: string | null = null;
-            if (contact?.id) {
-              const { data: lead } = await supabaseAdmin.from("leads").select("id").eq("contact_id", contact.id).limit(1).maybeSingle();
-              leadId = lead?.id ?? null;
-            }
-
-            const msgRow: any = {
-              tenant_id: tenantId,
-              lead_id: leadId,
-              phone: senderId,
-              channel,
-              direction: "in",
-              kind: "text",
-              body: String(text).slice(0, 4000),
-              status: "received",
-              external_contact_id: senderId,
-              wa_id: event?.message?.mid || null,
-              metadata: { source: "meta_webhook", object: payload?.object ?? null },
-            };
-            const ins = await supabaseAdmin.from("whatsapp_messages").insert(msgRow);
-            if (ins.error) {
-              const { channel: _c, external_contact_id: _e, sender_name: _s, metadata: _m, ...legacy } = msgRow;
-              await supabaseAdmin.from("whatsapp_messages").insert(legacy);
-            }
-
-            if (leadId) {
-              await supabaseAdmin.from("lead_events").insert({
-                tenant_id: tenantId,
-                lead_id: leadId,
-                kind: "whatsapp",
-                text: `${channel === "instagram" ? "Instagram" : "Facebook"}: ${String(text).slice(0, 500)}`,
-              });
-              await supabaseAdmin.from("leads").update({ updated_at: new Date().toISOString() }).eq("id", leadId);
-            }
+        // Idempot?ncia best-effort por message id (Meta pode reenviar).
+        const mid = extractMessageId(body);
+        if (mid) {
+          try {
+            const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+            const { data: existing } = await supabaseAdmin
+              .from("whatsapp_messages")
+              .select("id")
+              .eq("wa_id", mid)
+              .maybeSingle();
+            if (existing?.id) return jsonSuccess({ ok: true, duplicate: true });
+          } catch {
+            // Se a checagem falhar, segue com upsert ignoreDuplicates abaixo.
           }
         }
 
-        return new Response("ok", { status: 200 });
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          for (const entry of body.entry ?? []) {
+            for (const change of entry.changes ?? []) {
+              const value = change.value ?? {};
+              for (const msg of value.messages ?? []) {
+                const from = String(msg.from ?? "").replace(/\D/g, "");
+                const msgBody =
+                  msg.text?.body ??
+                  msg.button?.text ??
+                  msg.interactive?.button_reply?.title ??
+                  `[${msg.type ?? "message"}]`;
+                const contact = { id: null as string | null };
+                if (from) {
+                  const byPhone = await supabaseAdmin
+                    .from("contacts")
+                    .select("id")
+                    .eq("tenant_id", tenantId)
+                    .or(`phone.eq.${from},phone.eq.+${from}`)
+                    .limit(1)
+                    .maybeSingle();
+                  if (byPhone.data?.id) contact.id = byPhone.data.id as string;
+                }
+                let leadId: string | null = null;
+                if (contact.id) {
+                  const { data: lead } = await supabaseAdmin
+                    .from("leads")
+                    .select("id")
+                    .eq("contact_id", contact.id)
+                    .limit(1)
+                    .maybeSingle();
+                  leadId = (lead?.id as string | undefined) ?? null;
+                }
+                const msgRow = {
+                  tenant_id: tenantId,
+                  lead_id: leadId,
+                  phone: from,
+                  direction: "in",
+                  kind: msg.type ?? "text",
+                  body: String(msgBody ?? "").slice(0, 5000),
+                  wa_id: msg.id,
+                  channel: (body.object === "instagram" ? "instagram" : "whatsapp") as "instagram" | "whatsapp",
+                  status: "received",
+                  created_at: msg.timestamp
+                    ? new Date(Number(msg.timestamp) * 1000).toISOString()
+                    : new Date().toISOString(),
+                };
+
+                const ins = await supabaseAdmin
+                  .from("whatsapp_messages")
+                  .upsert(msgRow as any, { onConflict: "wa_id", ignoreDuplicates: true });
+                if (ins.error) {
+                  const legacy = { ...msgRow } as any;
+                  delete legacy.channel;
+                  const legIns = await supabaseAdmin
+                    .from("whatsapp_messages")
+                    .upsert(legacy, { onConflict: "wa_id", ignoreDuplicates: true });
+                  if (legIns.error) throw legIns.error;
+                }
+                if (leadId) {
+                  await supabaseAdmin.from("lead_events").insert({
+                    tenant_id: tenantId,
+                    lead_id: leadId,
+                    kind: "msg",
+                    text: `?? Mensagem recebida (${msgRow.channel}): ${String(msgBody ?? "").slice(0, 120)}`,
+                  });
+                  await supabaseAdmin
+                    .from("leads")
+                    .update({ updated_at: new Date().toISOString() })
+                    .eq("id", leadId);
+                }
+              }
+            }
+          }
+          return jsonSuccess({ ok: true });
+        } catch (e) {
+          console.error("[meta-messages webhook]", e);
+          return jsonError(500, "Webhook processing failed");
+        }
       },
     },
   },

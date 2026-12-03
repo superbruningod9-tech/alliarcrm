@@ -8,6 +8,7 @@
  */
 
 import { useState, useEffect, useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
 // ============================================================================
 // Tipos
@@ -133,6 +134,72 @@ function notifyListeners() {
 }
 
 // ============================================================================
+// Realtime — Supabase Postgres Changes (inscrição por tenant/user)
+// ============================================================================
+
+let realtimeChannel: any = null;
+
+function mapRealtimePayload(payload: any): Notification | null {
+  const n = payload?.new;
+  if (!n) return null;
+  return {
+    id: n.id,
+    type: (n.type as NotificationType) ?? "system",
+    title: n.title ?? "Notificação",
+    message: n.message ?? "",
+    read: Boolean(n.read),
+    priority: (n.priority as NotificationPriority) ?? "medium",
+    createdAt: n.created_at ?? new Date().toISOString(),
+    readAt: n.read_at ?? undefined,
+    source: n.source ?? undefined,
+    sourceId: n.source_id ?? undefined,
+    url: n.url ?? undefined,
+    actions: n.actions ?? [],
+    metadata: n.metadata ?? {},
+  };
+}
+
+/**
+ * Inscreve no canal Realtime do Supabase para a tabela `notifications`
+ * (filtrado por tenant). Retorna função de unsubscribe.
+ */
+export function subscribeToNotificationsRealtime(
+  tenantId: string,
+  userId: string,
+  onInsert: (n: Notification) => void
+) {
+  if (realtimeChannel) {
+    supabase.removeChannel(realtimeChannel);
+    realtimeChannel = null;
+  }
+  if (!tenantId || !userId) return;
+
+  const channel = supabase.channel(`notifications:${tenantId}:${userId}`) as any;
+  realtimeChannel = channel;
+  channel
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "notifications",
+        filter: `tenant_id=eq.${tenantId}`,
+      },
+      (payload: any) => {
+        const n = mapRealtimePayload(payload);
+        if (!n) return;
+        onInsert(n);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(realtimeChannel);
+    realtimeChannel = null;
+  };
+}
+
+// ============================================================================
 // Helpers de preferências
 // ============================================================================
 
@@ -168,9 +235,10 @@ function isInDndWindow(prefs: NotificationPreferences): boolean {
 
 function shouldNotifyViaChannel(
   notification: Notification,
-  prefs: NotificationPreferences,
+  prefs: NotificationPreferences | null,
   channel: "email" | "whatsapp" | "web_push" | "in_app"
 ): boolean {
+  if (!prefs) return true; // fail-open até as preferências carregarem
   const enabled = prefs[`${channel}Enabled` as keyof NotificationPreferences] as boolean;
   if (!enabled) return false;
 
@@ -295,6 +363,26 @@ export function useNotifications() {
       listeners = listeners.filter((f) => f !== setNotifs);
     };
   }, []);
+
+  // Realtime: inscreve no Supabase (Postgres Changes) para receber notificações ao vivo
+  useEffect(() => {
+    const tenantId = prefs?.tenantId;
+    const userId = prefs?.userId;
+    if (!tenantId || !userId) return;
+
+    const unsubscribe = subscribeToNotificationsRealtime(tenantId, userId, (n) => {
+      const existing = notificationsState.find((x) => x.id === n.id);
+      if (existing) return;
+      if (preferencesState && !shouldNotifyViaChannel(n, preferencesState, "in_app")) return;
+      notificationsState = [n, ...notificationsState.filter((x) => x.id !== n.id)].slice(0, 200);
+      saveToStorage(notificationsState);
+      notifyListeners();
+    });
+
+    return () => {
+      unsubscribe?.();
+    };
+  }, [prefs?.tenantId, prefs?.userId]);
 
   // Sincroniza com o servidor após definir tenantId e userId
   const syncNotifications = useCallback(async (tenantId: string, userId: string) => {

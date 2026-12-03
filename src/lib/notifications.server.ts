@@ -506,14 +506,65 @@ export const sendNotificationEmail = createServerFn({ method: "POST" })
           notification_id: data.notificationId,
           channel: "email",
           status: "pending",
-          provider: "smtp",
+          provider: "resend",
         });
 
-      // TODO: Integrar com provedor de e-mail real (Resend, SendGrid, AWS SES)
-      // Por enquanto, marcamos como enviado (simulação)
+      // Envia via provedor real (Resend) quando configurado via RESEND_API_KEY
+      let providerMessageId: string | null = null;
+      let sendError: string | null = null;
+      const resendApiKey = process.env["RESEND_API_KEY"];
+
+      if (resendApiKey) {
+        try {
+          const res = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              from: process.env["RESEND_FROM_EMAIL"] ?? "Alliar CRM <noreply@alliar.com>",
+              to: [data.toEmail],
+              subject: data.subject,
+              text: data.body,
+            }),
+          });
+          const resBody: any = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            sendError = resBody?.error?.message ?? `Erro do provedor de e-mail (${res.status})`;
+          } else {
+            providerMessageId = resBody?.data?.id ?? null;
+          }
+        } catch (e) {
+          sendError = e instanceof Error ? e.message : "Falha ao conectar ao provedor de e-mail";
+        }
+      } else {
+        sendError = "Provedor de e-mail não configurado (RESEND_API_KEY ausente)";
+      }
+
+      if (sendError) {
+        await supabaseAny
+          .from("notification_delivery_logs")
+          .update({
+            status: "failed",
+            error_message: sendError,
+            provider_message_id: providerMessageId,
+            sent_at: new Date().toISOString(),
+          })
+          .eq("tenant_id", data.tenantId)
+          .eq("user_id", data.userId)
+          .eq("notification_id", data.notificationId)
+          .eq("channel", "email")
+          .eq("status", "pending");
+
+        return { success: false, error: sendError };
+      }
+
       await supabaseAny
         .from("notification_delivery_logs")
-        .update({ status: "sent", sent_at: new Date().toISOString() })
+        .update({
+          status: "sent",
+          sent_at: new Date().toISOString(),
+          provider_message_id: providerMessageId,
+          error_message: null,
+        })
         .eq("tenant_id", data.tenantId)
         .eq("user_id", data.userId)
         .eq("notification_id", data.notificationId)
@@ -562,11 +613,58 @@ export const sendNotificationWhatsApp = createServerFn({ method: "POST" })
           provider: "whatsapp_business",
         });
 
-      // TODO: Integrar com a API do WhatsApp Business existente no CRM
-      // Por enquanto, marcamos como enviado (simulação)
+      // Envia via WhatsApp Business API (Meta) usando a infraestrutura existente do CRM
+      let providerMessageId: string | null = null;
+      let sendError: string | null = null;
+      const waReady = Boolean(process.env["WHATSAPP_API_KEY"] && process.env["LOVABLE_API_KEY"]);
+
+      if (waReady) {
+        try {
+          const { waGateway } = await import("./whatsapp.server");
+          const body = {
+            messaging_product: "whatsapp",
+            to: data.toPhone,
+            type: "text",
+            text: { body: data.message },
+          };
+          const r: any = await waGateway("/messages", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+          providerMessageId = r?.messages?.[0]?.id ?? null;
+        } catch (e) {
+          sendError = e instanceof Error ? e.message : "Falha ao enviar WhatsApp";
+        }
+      } else {
+        sendError = "WhatsApp não configurado (WHATSAPP_API_KEY/LOVABLE_API_KEY ausentes)";
+      }
+
+      if (sendError) {
+        await supabaseAny
+          .from("notification_delivery_logs")
+          .update({
+            status: "failed",
+            error_message: sendError,
+            provider_message_id: providerMessageId,
+            sent_at: new Date().toISOString(),
+          })
+          .eq("tenant_id", data.tenantId)
+          .eq("user_id", data.userId)
+          .eq("notification_id", data.notificationId)
+          .eq("channel", "whatsapp")
+          .eq("status", "pending");
+
+        return { success: false, error: sendError };
+      }
+
       await supabaseAny
         .from("notification_delivery_logs")
-        .update({ status: "sent", sent_at: new Date().toISOString() })
+        .update({
+          status: "sent",
+          sent_at: new Date().toISOString(),
+          provider_message_id: providerMessageId,
+          error_message: null,
+        })
         .eq("tenant_id", data.tenantId)
         .eq("user_id", data.userId)
         .eq("notification_id", data.notificationId)

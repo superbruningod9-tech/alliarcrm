@@ -7,7 +7,7 @@ export const Route = createFileRoute("/api/public/whatsapp/webhook")({
     handlers: {
       POST: async ({ request }) => {
         const ip = getClientIp(request);
-        if (!checkWebhookRateLimit(`whatsapp-webhook:${ip}`, 120, 60_000)) {
+        if (!(await checkWebhookRateLimit(`whatsapp-webhook:${ip}`, 120, 60_000))) {
           return jsonError(429, "Too many requests");
         }
         const secret = process.env['WHATSAPP_API_KEY'];

@@ -231,7 +231,7 @@ export const Route = createFileRoute("/api/public/webhooks/payment")({
       POST: async ({ request }) => {
         const tenantId = getTenantId(request);
         const ip = getClientIp(request);
-        if (!checkWebhookRateLimit(`payment:${tenantId}:${ip}`, 60, 60_000)) {
+        if (!(await checkWebhookRateLimit(`payment:${tenantId}:${ip}`, 60, 60_000))) {
           void logSecurityAudit({ tenantId, route: "/api/public/webhooks/payment", action: "payment_webhook", outcome: "denied", reason: "rate_limit", ip });
           return jsonError(429, "Too many requests");
         }

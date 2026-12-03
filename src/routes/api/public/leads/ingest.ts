@@ -25,7 +25,7 @@ export const Route = createFileRoute("/api/public/leads/ingest")({
       POST: async ({ request }) => {
         try {
           const ip = getClientIp(request);
-          if (!checkWebhookRateLimit(`lead-ingest:${ip}`, 60, 60_000)) {
+          if (!(await checkWebhookRateLimit(`lead-ingest:${ip}`, 60, 60_000))) {
             return json(429, { error: "Muitas requisi??es. Tente novamente em instantes." });
           }
           const contentLength = Number(request.headers.get("content-length") || 0);

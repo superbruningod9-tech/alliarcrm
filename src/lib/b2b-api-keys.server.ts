@@ -108,12 +108,8 @@ export async function authenticateB2BApiKey(request: Request): Promise<B2BContex
       .update({ last_used_at: new Date().toISOString() })
       .eq("id", data.id);
 
-    const { createClient } = await import("@supabase/supabase-js");
-    const url = process.env["SUPABASE_URL"];
-    const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
-    if (!url || !key) return null;
-    const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-    return { supabase: supabase as any, userId: data.created_by };
+    // Para contexto de API key, usamos service role no servidor mas exigimos authorizeB2B/tenant binding em cada opera??o.
+    return { supabase: supabaseAdmin as any, userId: data.created_by, tenantId: data.tenant_id, viaApiKey: true } as B2BContext;
   } catch {
     return null;
   }

@@ -56,7 +56,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-ads")({
     handlers: {
       GET: async ({ request }) => {
         const ip = getClientIp(request);
-        if (!checkWebhookRateLimit(`meta-ads-verify:${ip}`, 30, 60_000)) return jsonError(429, "Too many requests");
+        if (!(await checkWebhookRateLimit(`meta-ads-verify:${ip}`, 30, 60_000))) return jsonError(429, "Too many requests");
         const url = new URL(request.url);
         const mode = url.searchParams.get("hub.mode");
         const token = url.searchParams.get("hub.verify_token");
@@ -70,7 +70,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-ads")({
       POST: async ({ request }) => {
         const tenantId = getTenantId(request);
         const ip = getClientIp(request);
-        if (!checkWebhookRateLimit(`meta-ads:${tenantId}:${ip}`, 60, 60_000)) { void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-ads", action: "meta_ads_webhook", outcome: "denied", reason: "rate_limit", ip }); return jsonError(429, "Too many requests"); }
+        if (!(await checkWebhookRateLimit(`meta-ads:${tenantId}:${ip}`, 60, 60_000))) { void logSecurityAudit({ tenantId, route: "/api/public/webhooks/meta-ads", action: "meta_ads_webhook", outcome: "denied", reason: "rate_limit", ip }); return jsonError(429, "Too many requests"); }
 
         const rawBody = await readRawBodyWithLimit(request, 1_048_576);
         if (!rawBody.ok) return rawBody.response;

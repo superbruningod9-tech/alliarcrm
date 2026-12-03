@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { timingSafeStringEqual, verifyHmacSha256Signature } from "@/middleware/webhookSecurity";
+import { checkWebhookRateLimit, timingSafeStringEqual, verifyHmacSha256Signature } from "@/middleware/webhookSecurity";
 import { createHmac } from "node:crypto";
 
 describe("webhook security helpers", () => {
@@ -20,5 +20,12 @@ describe("webhook security helpers", () => {
     expect(verifyHmacSha256Signature(raw, sig, "wrong")).toBe(false);
     expect(verifyHmacSha256Signature(raw, "sha256=bad", secret)).toBe(false);
     expect(verifyHmacSha256Signature(raw, null, secret)).toBe(false);
+  });
+
+  it("checkWebhookRateLimit blocks after max requests in memory", async () => {
+    const key = `test:${Date.now()}:${Math.random()}`;
+    expect(await checkWebhookRateLimit(key, 2, 60_000)).toBe(true);
+    expect(await checkWebhookRateLimit(key, 2, 60_000)).toBe(true);
+    expect(await checkWebhookRateLimit(key, 2, 60_000)).toBe(false);
   });
 });

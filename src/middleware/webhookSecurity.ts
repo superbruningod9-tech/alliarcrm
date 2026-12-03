@@ -106,11 +106,43 @@ export function getClientIp(req: Request): string {
 function clientIp(req: Request): string { return getClientIp(req); }
 
 const namedLimiters = new Map<string, RateLimiter>();
-export function checkWebhookRateLimit(key: string, maxRequests = 60, windowMs = 60_000): boolean {
+function checkWebhookRateLimitMemory(key: string, maxRequests = 60, windowMs = 60_000): boolean {
   const k = `${maxRequests}:${windowMs}`;
   let rl = namedLimiters.get(k);
   if (!rl) { rl = new RateLimiter(maxRequests, windowMs); namedLimiters.set(k, rl); }
   return rl.isAllowed(key);
+}
+
+async function checkWebhookRateLimitDistributed(key: string, maxRequests: number, windowMs: number): Promise<boolean | null> {
+  if (process.env["RATE_LIMIT_DISTRIBUTED"] !== "1") return null;
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await (supabaseAdmin as any).rpc("consume_rate_limit", {
+      p_key: key.slice(0, 500),
+      p_max: maxRequests,
+      p_window_ms: windowMs,
+    });
+    if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      if (error.code === "42P01" || error.code === "42883" || msg.includes("does not exist")) return null; // migration not applied
+      console.warn("[rate-limit] distributed check failed, falling back to memory", error.message);
+      return null;
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (row && typeof row.allowed === "boolean") return row.allowed;
+    return null;
+  } catch (e) {
+    console.warn("[rate-limit] distributed check error, falling back to memory", e);
+    return null;
+  }
+}
+
+export async function checkWebhookRateLimit(key: string, maxRequests = 60, windowMs = 60_000): Promise<boolean> {
+  const memAllowed = checkWebhookRateLimitMemory(key, maxRequests, windowMs);
+  if (!memAllowed) return false;
+  const distributed = await checkWebhookRateLimitDistributed(key, maxRequests, windowMs);
+  if (distributed === null) return true; // fallback to memory result
+  return distributed;
 }
 
 export async function readRawBodyWithLimit(req: Request, maxBytes = MAX_BODY_BYTES): Promise<{ ok: true; text: string } | { ok: false; response: Response }> {

@@ -13,7 +13,7 @@ function safeErrorMessage(e: unknown, status: number): string {
 export async function handleB2BApi(request: Request, action: 'enrich' | 'jobs' | 'metrics') {
   const ip = getClientIp(request);
   const apiKey = request.headers.get('x-b2b-api-key')?.slice(0, 24) || 'anon';
-  if (!checkWebhookRateLimit(`b2b:${action}:${ip}:${apiKey}`, 60, 60_000)) {
+  if (!(await checkWebhookRateLimit(`b2b:${action}:${ip}:${apiKey}`, 60, 60_000))) {
     return Response.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'no-store' } });
   }
 

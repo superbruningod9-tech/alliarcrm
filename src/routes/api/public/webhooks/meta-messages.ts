@@ -22,7 +22,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
     handlers: {
       GET: async ({ request }) => {
         const ip = getClientIp(request);
-        if (!checkWebhookRateLimit(`meta-msg-verify:${ip}`, 30, 60_000)) {
+        if (!(await checkWebhookRateLimit(`meta-msg-verify:${ip}`, 30, 60_000))) {
           return jsonError(429, "Too many requests");
         }
         const url = new URL(request.url);
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/api/public/webhooks/meta-messages")({
       },
       POST: async ({ request }) => {
         const ip = getClientIp(request);
-        if (!checkWebhookRateLimit(`meta-msg:${ip}`, 120, 60_000)) {
+        if (!(await checkWebhookRateLimit(`meta-msg:${ip}`, 120, 60_000))) {
           void logSecurityAudit({ route: "/api/public/webhooks/meta-messages", action: "meta_messages_webhook", outcome: "denied", reason: "rate_limit", ip });
           return jsonError(429, "Too many requests");
         }

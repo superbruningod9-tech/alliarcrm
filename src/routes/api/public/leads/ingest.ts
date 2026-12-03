@@ -18,7 +18,7 @@ function getBearer(request: Request): string | null {
   return token || null;
 }
 
-export const Route = createFileRoute("/api/public/leads/ingest" as any)({
+export const Route = createFileRoute("/api/public/leads/ingest")({
   server: {
     handlers: {
       POST: async ({ request }) => {

@@ -58,6 +58,7 @@ import { Route as ApiOauthGoogleReturnRouteImport } from './routes/api/oauth/goo
 import { Route as ApiPublicB2bEnrichRouteImport } from './routes/api/public/b2b/enrich'
 import { Route as ApiPublicB2bJobsRouteImport } from './routes/api/public/b2b/jobs'
 import { Route as ApiPublicB2bMetricsRouteImport } from './routes/api/public/b2b/metrics'
+import { Route as ApiPublicLeadsIngestRouteImport } from './routes/api/public/leads/ingest'
 import { Route as ApiPublicWebhooksMetaAdsRouteImport } from './routes/api/public/webhooks/meta-ads'
 import { Route as ApiPublicWebhooksMetaMessagesRouteImport } from './routes/api/public/webhooks/meta-messages'
 import { Route as ApiPublicWebhooksPaymentRouteImport } from './routes/api/public/webhooks/payment'
@@ -315,6 +316,11 @@ const ApiPublicB2bMetricsRoute = ApiPublicB2bMetricsRouteImport.update({
   path: '/api/public/b2b/metrics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicLeadsIngestRoute = ApiPublicLeadsIngestRouteImport.update({
+  id: '/api/public/leads/ingest',
+  path: '/api/public/leads/ingest',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicWebhooksMetaAdsRoute =
   ApiPublicWebhooksMetaAdsRouteImport.update({
     id: '/api/public/webhooks/meta-ads',
@@ -389,6 +395,7 @@ export interface FileRoutesByFullPath {
   '/api/public/b2b/enrich': typeof ApiPublicB2bEnrichRoute
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
+  '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -443,6 +450,7 @@ export interface FileRoutesByTo {
   '/api/public/b2b/enrich': typeof ApiPublicB2bEnrichRoute
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
+  '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -499,6 +507,7 @@ export interface FileRoutesById {
   '/api/public/b2b/enrich': typeof ApiPublicB2bEnrichRoute
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
+  '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -555,6 +564,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/enrich'
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
+    | '/api/public/leads/ingest'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -609,6 +619,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/enrich'
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
+    | '/api/public/leads/ingest'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -664,6 +675,7 @@ export interface FileRouteTypes {
     | '/api/public/b2b/enrich'
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
+    | '/api/public/leads/ingest'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -691,6 +703,7 @@ export interface RootRouteChildren {
   ApiPublicB2bEnrichRoute: typeof ApiPublicB2bEnrichRoute
   ApiPublicB2bJobsRoute: typeof ApiPublicB2bJobsRoute
   ApiPublicB2bMetricsRoute: typeof ApiPublicB2bMetricsRoute
+  ApiPublicLeadsIngestRoute: typeof ApiPublicLeadsIngestRoute
   ApiPublicWebhooksMetaAdsRoute: typeof ApiPublicWebhooksMetaAdsRoute
   ApiPublicWebhooksMetaMessagesRoute: typeof ApiPublicWebhooksMetaMessagesRoute
   ApiPublicWebhooksPaymentRoute: typeof ApiPublicWebhooksPaymentRoute
@@ -1042,6 +1055,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicB2bMetricsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/leads/ingest': {
+      id: '/api/public/leads/ingest'
+      path: '/api/public/leads/ingest'
+      fullPath: '/api/public/leads/ingest'
+      preLoaderRoute: typeof ApiPublicLeadsIngestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/meta-ads': {
       id: '/api/public/webhooks/meta-ads'
       path: '/api/public/webhooks/meta-ads'
@@ -1162,6 +1182,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicB2bEnrichRoute: ApiPublicB2bEnrichRoute,
   ApiPublicB2bJobsRoute: ApiPublicB2bJobsRoute,
   ApiPublicB2bMetricsRoute: ApiPublicB2bMetricsRoute,
+  ApiPublicLeadsIngestRoute: ApiPublicLeadsIngestRoute,
   ApiPublicWebhooksMetaAdsRoute: ApiPublicWebhooksMetaAdsRoute,
   ApiPublicWebhooksMetaMessagesRoute: ApiPublicWebhooksMetaMessagesRoute,
   ApiPublicWebhooksPaymentRoute: ApiPublicWebhooksPaymentRoute,

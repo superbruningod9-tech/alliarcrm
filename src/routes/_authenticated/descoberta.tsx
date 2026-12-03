@@ -550,7 +550,6 @@ export function DiscoveryPage() {
       setContinuing(false);
     }
   }
-  }
 
   /** Campanha por termos: roda buscas separadas por termo para maximizar volume, com dedupe. */
   async function runTermCampaign() {

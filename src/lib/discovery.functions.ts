@@ -192,6 +192,7 @@ export interface DiscoverAreaStats {
   termsUsed?: string[];
   neighborhoodsSearched?: number;
   estimatedSerperCalls?: number;
+}
 
 export interface DiscoverAreaResult {
   leads: MasterLead[];

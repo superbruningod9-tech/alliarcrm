@@ -376,6 +376,40 @@ export function DiscoveryPage() {
     };
   }, [leads]);
 
+  const funnelDupKeys = useMemo(() => {
+    const normDomain = (u?: string | null) => {
+      if (!u) return "";
+      try { return new URL(u.startsWith("http") ? u : `https://${u}`).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; }
+    };
+    const phones = new Set<string>();
+    const cnpjs = new Set<string>();
+    const emails = new Set<string>();
+    const domains = new Set<string>();
+    for (const l of app.leads ?? []) {
+      const p = String((l as any).phone || "").replace(/\D/g, "").slice(-8);
+      if (p.length >= 8) phones.add(p);
+      const c = String((l as any).cnpj || "").replace(/\D/g, "");
+      if (c) cnpjs.add(c);
+      const e = String((l as any).email || "").trim().toLowerCase();
+      if (e) emails.add(e);
+      const d = normDomain((l as any).website || (l as any).site);
+      if (d) domains.add(d);
+    }
+    return { phones, cnpjs, emails, domains };
+  }, [app.leads]);
+
+  const isInFunnel = (l: MasterLead) => {
+    const cnpj = String(l.cnpj || "").replace(/\D/g, "");
+    if (cnpj && funnelDupKeys.cnpjs.has(cnpj)) return true;
+    const phone = String((l.phones.find((p) => p.whatsappLikely) ?? l.phones[0])?.e164 || "").replace(/\D/g, "").slice(-8);
+    if (phone.length >= 8 && funnelDupKeys.phones.has(phone)) return true;
+    const email = String(l.emails[0]?.value || "").trim().toLowerCase();
+    if (email && funnelDupKeys.emails.has(email)) return true;
+    const d = (() => { try { return new URL((l.website||"").startsWith("http")?l.website:`https://${l.website}`).hostname.replace(/^www\./,"").toLowerCase(); } catch { return ""; } })();
+    if (d && funnelDupKeys.domains.has(d)) return true;
+    return false;
+  };
+
   const displayedLeads = useMemo(() => {
     let filtered = leads;
     if (enterpriseFilter === "redes")
@@ -3041,8 +3075,7 @@ export function DiscoveryPage() {
                 const mainPhone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
                 const phoneDigits = (mainPhone?.e164 || "").replace(/\D/g, "");
                 const isSelected = sel.has(l.key);
-                const leadCnpj = (l.cnpj ?? l.fiscal?.cnpj ?? "").replace(/\D/g, "");
-                const alreadyInCrm = leadCnpj.length === 14 && crmCnpjs.has(leadCnpj);
+                const alreadyInCrm = isInFunnel(l);
                 const multiSource = (l.sources ?? []).length > 1;
                 const needsEnrichment = (l.completeness?.overallScore ?? 100) < 60;
 
@@ -3132,7 +3165,7 @@ export function DiscoveryPage() {
                               {alreadyInCrm && (
                                 <span
                                   className="rounded-full px-2 py-0.5 text-[10px] font-extrabold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center gap-1"
-                                  title="CNPJ já cadastrado no funil do CRM"
+                                  title="J? existe no funil (CNPJ/telefone/e-mail/dom?nio)"
                                 >
                                   <UserCheck className="h-2.5 w-2.5" /> Já no CRM
                                 </span>

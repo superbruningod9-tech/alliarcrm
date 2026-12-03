@@ -199,10 +199,19 @@ try {
         }
       }
       
+      // ==========================================
+      // ETAPA 5: Smart Cost Optimization & Usage Alerts
+      // ==========================================
+      
       // Log de analytics para debug (canal opcional)
       if (mentionedTools.length > 0) {
         console.log(`[IA Analytics] Task ${data.task}: tools mentioned - ${mentionedTools.join(", ")}`);
       }
+      
+      // Atualizar histórico de performance com dados desta requisição
+      const executionTimeMs = Date.now() - (start.time ?? Date.now());
+      const costUsd = isPaid ? cost : 0;
+      updateTaskPerformance(data.task ?? "copilot", temperature ?? 0.6, true, executionTimeMs, costUsd);
       
       if (start.recorded) {
         await finishAiUsage(sb, {
@@ -261,6 +270,197 @@ try {
       };
     }
   });
+
+// ==========================================
+// ETAPA 5: Smart Cost Optimization & Usage Alerts
+// ==========================================
+
+/**
+ * Histórico de performance por task/temperature combination
+ * Usado para recomendações automáticas de temperature e alerts de custo
+ */
+const taskPerformanceHistory: Record<string, {
+  temperature: number;
+  successCount: number;
+  errorCount: number;
+  avgExecutionTimeMs: number;
+  totalUses: number;
+}> = {};
+
+/**
+ * Custo médio por task (baseado em histórico real no Supabase)
+ */
+const taskAverageCosts: Record<string, {
+  avgCostUsd: number;
+  avgInputTokens: number;
+  avgOutputTokens: number;
+  totalRuns: number;
+}> = {};
+
+/**
+ * Atualiza o histórico de performance após cada requisição IA
+ * Deve ser chamado após o finishAiUsage
+ */
+function updateTaskPerformance(task: string, temperature: number, success: boolean, executionTimeMs: number, costUsd: number) {
+  if (!taskPerformanceHistory[task]) {
+    taskPerformanceHistory[task] = {
+      temperature,
+      successCount: 0,
+      errorCount: 0,
+      avgExecutionTimeMs: 0,
+      totalUses: 0,
+    };
+  }
+
+  const history = taskPerformanceHistory[task];
+  history.totalUses++;
+
+  if (success) {
+    history.successCount++;
+  } else {
+    history.errorCount++;
+  }
+
+  // Atualizar média de tempo de execução (média móvel)
+  history.avgExecutionTimeMs = (
+    (history.avgExecutionTimeMs * (history.totalUses - 1) + executionTimeMs) /
+    history.totalUses
+  );
+
+  // Registrar custo (será persistido no Supabase via ai_usage_logs)
+  // Atualizar custos médios acumulados
+  if (!taskAverageCosts[task]) {
+    taskAverageCosts[task] = {
+      avgCostUsd: 0,
+      avgInputTokens: 0,
+      avgOutputTokens: 0,
+      totalRuns: 0,
+    };
+  }
+
+  const costHistory = taskAverageCosts[task];
+  costHistory.totalRuns++;
+  // Média móvel de custo
+  costHistory.avgCostUsd = (
+    (costHistory.avgCostUsd * (costHistory.totalRuns - 1) + costUsd) /
+    costHistory.totalRuns
+  );
+}
+
+/**
+ * Obtém recomendação de temperature baseada no histórico de sucesso da task
+ * @param task - Nome da task (copilot, summary, grade, etc.)
+ * @param currentTemperature - Temperatura atual sendo usada
+ * @returns {recommended: number, reason: string} - Temperatura recomendada e justificativa
+ */
+function getTemperatureRecommendation(task: string, currentTemperature: number): { 
+  recommended: number; 
+  reason: string; 
+} {
+  const history = taskPerformanceHistory[task];
+
+  if (!history || history.totalUses < 3) {
+    // Pouco dados - manter temperatura atual
+    return { recommended: currentTemperature, reason: "Dados insuficientes para recomendação" };
+  }
+
+  const successRate = history.successCount / history.totalUses;
+
+  // Se sucesso for alto (>80%), pode tentar temperatura mais alta (mais criativo)
+  if (successRate > 0.8) {
+    const recommended = Math.min(0.8, currentTemperature + 0.1);
+    return { 
+      recommended, 
+      reason: `Taxa de sucesso ${Math.round(successRate * 100)}% - pode aumentar temperatura para ${recommended} para mais criatividade` 
+    };
+  }
+
+  // Se sucesso for baixo (<50%), reduzir temperatura para mais consistência
+  if (successRate < 0.5) {
+    const recommended = Math.max(0, currentTemperature - 0.15);
+    return { 
+      recommended, 
+      reason: `Taxa de sucesso ${Math.round(successRate * 100)}% - reduzindo temperatura para ${recommended} para mais consistência e precisão` 
+    };
+  }
+
+  // Se taxa de sucesso média, manter temperatura
+  return { recommended: currentTemperature, reason: `Taxa de sucesso ${Math.round(successRate * 100)}% - temperatura adequada para esta task` };
+}
+
+/**
+ * Verifica se deve alertar sobre limite de tokens baseado no uso recente
+ * @param tenantId - ID do tenant/Organization
+ * @param userId - ID do usuário
+ * @param requestedTokens - Tokens solicitados na requisição atual
+ * @returns {warning, message, remainingTokens} - Alerta e mensagem
+ */
+function checkTokenLimitAlert(tenantId: string, userId: string, requestedTokens: number): {
+  warning: boolean;
+  message: string;
+  remainingTokens: number;
+} {
+  // Buscar uso dos últimos 7 dias
+  const { data: usageData, error } = supabase
+    .from("ai_usage_logs")
+    .select("input_tokens, output_tokens")
+    .eq("tenant_id", tenantId)
+    .eq("user_id", userId)
+    .gte("created_at", new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+    .limit(100);
+
+  if (error || !usageData) {
+    return { warning: false, message: "", remainingTokens: 0 };
+  }
+
+  const totalUsed7d = usageData.reduce((sum, row) => sum + (row.input_tokens ?? 0) + (row.output_tokens ?? 0), 0);
+
+  // Buscar limite mensal
+  const { data: limitData, error: limitError } = supabase
+    .from("ai_usage_limits")
+    .select("monthly_token_limit, allow_paid")
+    .eq("tenant_id", tenantId)
+    .eq("user_id", userId)
+    .single();
+
+  if (limitError || !limitData) {
+    const defaultLimit = 10000;
+    const remaining = defaultLimit - totalUsed7d;
+    return {
+      warning: remaining < requestedTokens,
+      message: remaining < requestedTokens ? 
+        `Atenção: Aproximadamente ${remaining} tokens restantes este mês. ` +
+        `Request atual de ${requestedTokens} tokens pode estourar o limite.` :
+        `Boa quantidade de tokens disponíveis (${remaining} restantes).`,
+      remainingTokens: remaining,
+    };
+  }
+
+  const effectiveLimit = limitData.allow_paid ? Infinity : limitData.monthly_token_limit;
+  const remaining = effectiveLimit - totalUsed7d;
+
+  // Alertar se restarem menos que 20% do limite ou menos que o requestedTokens
+  const warningThreshold = effectiveLimit * 0.2;
+  const shouldWarn = remaining < warningThreshold && remaining > 0;
+
+  return {
+    warning: shouldWarn,
+    message: shouldWarn ?
+      `Atenção: Apenas ${remaining} tokens restantes deste ${Math.round(effectiveLimit)} token limit. ` +
+      `Considerar reduzir uso ou atualizar limite.` :
+      `Boa disponibilidade: ${remaining} tokens restantes deste mês.`,
+    remainingTokens: remaining,
+  };
+}
+
+/**
+ * Utilities export for use in components or other modules
+ */
+export const aiOptimization = {
+  updateTaskPerformance,
+  getTemperatureRecommendation,
+  checkTokenLimitAlert,
+};
 
 const CopilotMsg = z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(12000) });
 const CopilotChatInput = z.object({

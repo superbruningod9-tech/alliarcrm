@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, useCallback, type ClipboardEvent } from "react";
+﻿import { useState, useRef, useEffect, useMemo, useCallback, type ClipboardEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { AnimatePresence, motion } from "framer-motion";
@@ -254,6 +254,19 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
     };
   }, [clearVoiceCooldown, stopRecognitionHardware]);
 
+  // Contextual help from `TabTour` -> open copilot with a ready prompt (not auto-send).
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const prompt = (e as CustomEvent<{ prompt?: string }>).detail?.prompt;
+      if (!prompt) return;
+      setOpen(true);
+      setMinimized(false);
+      setInput(prompt);
+    };
+    window.addEventListener("alliar:ask-copilot", handler);
+    return () => window.removeEventListener("alliar:ask-copilot", handler);
+  }, []);
+
   const scheduleVoiceAutoSend = useCallback(() => {
     clearVoiceCooldown();
     const combined = `${voiceFinalRef.current} ${voiceInterimRef.current}`.trim();
@@ -433,19 +446,21 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
 
     if (userKeys.geminiKey) {
       try {
-        const contents = history.map((m, idx) => {
-          const isLastUser = idx === history.length - 1 && m.role === "user";
-          const parts: any[] = [{ text: m.content }];
-          if (isLastUser && imageUrls.length) {
-            for (const url of imageUrls) {
-              const parsed = parseDataUrl(url);
-              if (parsed) {
-                parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+        const contents = history
+          .filter((m) => m.content?.trim())
+          .map((m, idx, arr) => {
+            const isLastUser = idx === arr.length - 1 && m.role === "user";
+            const parts: any[] = [{ text: m.content }];
+            if (isLastUser && imageUrls.length) {
+              for (const url of imageUrls) {
+                const parsed = parseDataUrl(url);
+                if (parsed) {
+                  parts.push({ inlineData: { mimeType: parsed.mimeType, data: parsed.base64 } });
+                }
               }
             }
-          }
-          return { role: m.role === "assistant" ? "model" : "user", parts };
-        });
+            return { role: m.role === "assistant" ? "model" : "user", parts };
+          });
 
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(userKeys.geminiKey)}`,
@@ -455,7 +470,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents,
-              generationConfig: { temperature: 0.35 },
+              generationConfig: { temperature: 0.35, maxOutputTokens: 1024 },
             }),
           },
         );
@@ -529,8 +544,13 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
             },
             body: JSON.stringify({
               model: groqModel,
-              messages: [{ role: "system", content: systemPrompt }, ...history],
+              messages: [
+                { role: "system", content: systemPrompt },
+                ...history.filter((m) => m.content?.trim()).map((m) => ({ role: m.role, content: m.content })),
+              ],
               temperature: 0.4,
+              max_completion_tokens: 1024,
+              stream: false,
             }),
           });
           if (res.ok) {
@@ -1486,7 +1506,6 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
                         {m.isError && (
                           <div className="flex items-center gap-1.5 font-semibold mb-1">
                             <AlertCircle className="size-3.5 shrink-0" />
-                            <span>Falha ao consultar a IA</span>
                           </div>
                         )}
 

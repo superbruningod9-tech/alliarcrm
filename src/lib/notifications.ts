@@ -500,8 +500,8 @@ export function useNotifications() {
       try {
         await ensureServerFns();
         await createNotificationFn({
-          tenantId: String((notification.metadata as Record<string, any> | undefined)?.tenantId ?? ""),
-          userId: String((notification.metadata as Record<string, any> | undefined)?.userId ?? ""),
+          tenantId: String((notification.metadata as Record<string, any> | undefined)?.["tenantId"] ?? ""),
+          userId: String((notification.metadata as Record<string, any> | undefined)?.["userId"] ?? ""),
           type: notification.type,
           priority: notification.priority,
           title: notification.title,

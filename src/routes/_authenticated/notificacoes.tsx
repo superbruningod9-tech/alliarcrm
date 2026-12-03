@@ -125,7 +125,7 @@ export function NotificationsPage() {
       <div className="max-w-3xl mx-auto p-6 space-y-6">
         {/* Filtros */}
         <div className="flex gap-2">
-          {["all", "unread", "read"].map((f) => (
+          {(["all", "unread", "read"] as const).map((f) => (
             <Button
               key={f}
               size="sm"

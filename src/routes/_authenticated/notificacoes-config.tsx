@@ -19,6 +19,7 @@ import {
   Save,
 } from "lucide-react";
 import { useNotifications } from "@/lib/notifications";
+import { cn } from "@/lib/utils";
 
 type Channel = "email" | "whatsapp" | "web_push" | "in_app";
 
@@ -29,7 +30,7 @@ const CHANNEL_CONFIG: Record<Channel, { label: string; icon: any; color: string 
   in_app: { label: "Notificações no App", icon: Bell, color: "text-rose-600" },
 };
 
-const TYPE_LABELS: Record<string, string> = {
+const TYPE_LABELS = {
   conversation: "Novas conversas",
   system: "Alertas do sistema",
   lead: "Novos leads",
@@ -128,7 +129,7 @@ function NotificationSettingsPage() {
 
   const toggleChannel = (channel: Channel) => {
     if (!localPrefs) return;
-    setLocalPrefs((prev) => ({
+    setLocalPrefs((prev: any) => ({
       ...prev,
       [channel + "Enabled"]: !prev[channel + "Enabled"],
     }));
@@ -139,7 +140,7 @@ function NotificationSettingsPage() {
     const key = channel + "Types" as keyof typeof localPrefs;
     const current = localPrefs[key] as string[];
     const idx = current.indexOf(typeId);
-    setLocalPrefs((prev) => {
+    setLocalPrefs((prev: any) => {
       const types = [...(prev[key] as string[])];
       if (idx >= 0) types.splice(idx, 1);
       else types.push(typeId);
@@ -298,7 +299,7 @@ function NotificationSettingsPage() {
                           <button
                             key={p}
                             onClick={() =>
-                              setLocalPrefs((prev) => ({
+                              setLocalPrefs((prev: any) => ({
                                 ...prev,
                                 [channel + "MinPriority" as keyof typeof localPrefs]: p,
                               }))
@@ -328,7 +329,7 @@ function NotificationSettingsPage() {
             <h3 className="font-bold">Não perturbar</h3>
             <Switch
               checked={localPrefs.dndEnabled}
-              onCheckedChange={(v) => setLocalPrefs((prev) => ({ ...prev, dndEnabled: v }))}
+              onCheckedChange={(v) => setLocalPrefs((prev: any) => ({ ...prev, dndEnabled: v }))}
             />
           </div>
           <p className="text-xs text-muted-foreground mb-4">
@@ -341,7 +342,7 @@ function NotificationSettingsPage() {
                 type="time"
                 value={localPrefs.dndStartTime}
                 onChange={(e) =>
-                  setLocalPrefs((prev) => ({ ...prev, dndStartTime: e.target.value }))
+                  setLocalPrefs((prev: any) => ({ ...prev, dndStartTime: e.target.value }))
                 }
               />
             </div>
@@ -351,7 +352,7 @@ function NotificationSettingsPage() {
                 type="time"
                 value={localPrefs.dndEndTime}
                 onChange={(e) =>
-                  setLocalPrefs((prev) => ({ ...prev, dndEndTime: e.target.value }))
+                  setLocalPrefs((prev: any) => ({ ...prev, dndEndTime: e.target.value }))
                 }
               />
             </div>
@@ -365,7 +366,7 @@ function NotificationSettingsPage() {
             <Switch
               checked={localPrefs.dailyDigestEnabled}
               onCheckedChange={(v) =>
-                setLocalPrefs((prev) => ({ ...prev, dailyDigestEnabled: v }))
+                setLocalPrefs((prev: any) => ({ ...prev, dailyDigestEnabled: v }))
               }
             />
           </div>
@@ -378,7 +379,7 @@ function NotificationSettingsPage() {
               type="time"
               value={localPrefs.dailyDigestTime}
               onChange={(e) =>
-                setLocalPrefs((prev) => ({ ...prev, dailyDigestTime: e.target.value }))
+                setLocalPrefs((prev: any) => ({ ...prev, dailyDigestTime: e.target.value }))
               }
             />
           </div>

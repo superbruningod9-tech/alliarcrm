@@ -120,7 +120,42 @@ export const aiAssist = createServerFn({ method: "POST" })
       (p) => !isPaidProvider(p) || (data.paidAuthorized && limits.allowPaid),
     );
 
-    try {
+    const toolUsageTracker: Record<string, { count: number; success: number; error: number }> = {};
+
+function trackToolUsage(task: string, toolName: string, success: boolean) {
+  if (!toolUsageTracker[task]) {
+    toolUsageTracker[task] = { count: 0, success: 0, error: 0 };
+  }
+  toolUsageTracker[task].count++;
+  if (success) {
+    toolUsageTracker[task].success++;
+  } else {
+    toolUsageTracker[task].error++;
+  }
+}
+
+// Extrai nomes de tools mencionadas no texto de resposta para tracking
+function extractToolMentions(text: string): string[] {
+  const toolPatterns = [
+    /researchCompany/gi,
+    /suggestB2BSearchTerms/gi,
+    /diagnoseB2BSearch/gi,
+    /answerB2BQuestion/gi,
+  ];
+  const mentioned: string[] = [];
+  for (const pattern of toolPatterns) {
+    if (pattern.test(text)) {
+      // Encontra qual tool foi mencionada
+      if (/researchCompany/gi.test(text)) mentioned.push("researchCompany");
+      if (/suggestB2BSearchTerms/gi.test(text)) mentioned.push("suggestB2BSearchTerms");
+      if (/diagnoseB2BSearch/gi.test(text)) mentioned.push("diagnoseB2BSearch");
+      if (/answerB2BQuestion/gi.test(text)) mentioned.push("answerB2BQuestion");
+    }
+  }
+  return mentioned;
+}
+
+try {
       const result = await runAiDetailed(SYSTEM[data.task] ?? "", msgs, {
         provider,
         model: model || undefined,
@@ -131,6 +166,18 @@ export const aiAssist = createServerFn({ method: "POST" })
       const tokens = result.tokenUsage ?? { input: null, output: null, estimated: true };
       const totalTokens = (tokens.input ?? 0) + (tokens.output ?? 0);
       const cost = estimateCostUsd(result.provider ?? provider, result.model ?? model, tokens.input, tokens.output);
+      
+      // Track tool usage mentions in the response
+      const mentionedTools = extractToolMentions(result.text ?? "");
+      mentionedTools.forEach(tool => {
+        trackToolUsage(data.task ?? "copilot", tool, true);
+      });
+      
+      // Log de analytics (poderia ser enviado ao Supabase para dashboard)
+      if (mentionedTools.length > 0) {
+        console.log(`[IA Analytics] Task ${data.task}: tools mentioned - ${mentionedTools.join(", ")}`);
+      }
+      
       if (start.recorded) {
         await finishAiUsage(sb, {
           requestId,
@@ -157,6 +204,10 @@ export const aiAssist = createServerFn({ method: "POST" })
       };
     } catch (e) {
       const message = e instanceof Error ? e.message : "Falha na IA";
+      
+      // Log do erro e tracking
+      console.error(`[IA Analytics] Task ${data.task}: error - ${message.slice(0, 200)}`);
+      
       if (start.recorded) {
         await finishAiUsage(sb, {
           requestId,

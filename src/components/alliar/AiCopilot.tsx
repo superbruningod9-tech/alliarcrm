@@ -30,7 +30,13 @@ import { useApp, type Lead, type Stage } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { loadUserApiKeys, type UserApiKeys } from "@/lib/api-keys";
 import { copilotChat } from "@/lib/ai.functions";
-import { researchCompany, answerB2BQuestion, suggestB2BSearchTerms, suggestB2BRegions, diagnoseB2BSearch } from "@/lib/b2b-ai.functions";
+import {
+  researchCompany,
+  answerB2BQuestion,
+  suggestB2BSearchTerms,
+  suggestB2BRegions,
+  diagnoseB2BSearch,
+} from "@/lib/b2b-ai.functions";
 import { useAiConfig } from "@/hooks/useAiConfig";
 import { analyzeForgottenOpportunities, analyzeLeadContext } from "@/lib/radar-intelligence";
 import { brl } from "@/lib/pix";
@@ -118,10 +124,7 @@ function createWelcomeMessage(userName?: string): ChatMessage {
     sender: "copilot",
     text: `Olá, ${firstName}! Sou seu Copiloto de IA do Alliar CRM. Posso consultar seus leads, navegar pelo sistema, analisar fotos/vídeos/arquivos, ouvir sua voz e executar ações no funil com sua confirmação.`,
     timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
-    quickReplies: [
-      "Resumo do meu funil atual",
-      "Quais leads devo abordar hoje?",
-    ],
+    quickReplies: ["Resumo do meu funil atual", "Quais leads devo abordar hoje?"],
   };
 }
 
@@ -139,10 +142,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
   const runSuggestRegions = useServerFn(suggestB2BRegions);
   const runDiagnose = useServerFn(diagnoseB2BSearch);
 
-  const storageKey = useMemo(
-    () => getStorageKey(app.tenantId, user?.id),
-    [app.tenantId, user?.id],
-  );
+  const storageKey = useMemo(() => getStorageKey(app.tenantId, user?.id), [app.tenantId, user?.id]);
 
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
@@ -174,9 +174,9 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
   const voiceFinalRef = useRef("");
   const voiceInterimRef = useRef("");
   const loadingRef = useRef(false);
-  const sendMessageRef = useRef<(text: string, isRetry?: boolean, extraAttachments?: CopilotAttachment[]) => Promise<void>>(
-    async () => {},
-  );
+  const sendMessageRef = useRef<
+    (text: string, isRetry?: boolean, extraAttachments?: CopilotAttachment[]) => Promise<void>
+  >(async () => {});
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -403,8 +403,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
   }, [userKeys]);
 
   const buildLiveContext = useCallback(() => {
-    const tenantName =
-      app.tenants.find((t) => t.id === app.tenantId)?.name || "Alliar";
+    const tenantName = app.tenants.find((t) => t.id === app.tenantId)?.name || "Alliar";
     const activeFilters: Record<string, string> = {};
     if (typeof window !== "undefined" && window.location.search) {
       const sp = new URLSearchParams(window.location.search);
@@ -414,7 +413,9 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
     }
     const radarAlerts = analyzeForgottenOpportunities(app.leads ?? [])
       .slice(0, 5)
-      .map((op) => `${op.lead.name} (${op.lead.company}): ${brl(op.lead.value)} - ${op.reasonLabel}`);
+      .map(
+        (op) => `${op.lead.name} (${op.lead.company}): ${brl(op.lead.value)} - ${op.reasonLabel}`,
+      );
 
     if (radarAlerts.length) {
       activeFilters["radarAlerts"] = radarAlerts.join(" | ");
@@ -546,7 +547,9 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
               model: groqModel,
               messages: [
                 { role: "system", content: systemPrompt },
-                ...history.filter((m) => m.content?.trim()).map((m) => ({ role: m.role, content: m.content })),
+                ...history
+                  .filter((m) => m.content?.trim())
+                  .map((m) => ({ role: m.role, content: m.content })),
               ],
               temperature: 0.4,
               max_completion_tokens: 1024,
@@ -603,10 +606,13 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
     const leads = app.leads ?? [];
 
     if (call.name === "search_leads") {
-      const query = String(args["query"] ?? "").trim().toLowerCase();
+      const query = String(args["query"] ?? "")
+        .trim()
+        .toLowerCase();
       const stage = args["stage"] ? String(args["stage"]) : undefined;
       const temp = args["temp"] ? String(args["temp"]) : undefined;
-      const limit = typeof args["limit"] === "number" ? Math.min(Math.max(args["limit"], 1), 20) : 10;
+      const limit =
+        typeof args["limit"] === "number" ? Math.min(Math.max(args["limit"], 1), 20) : 10;
 
       const filtered = leads
         .filter((l) => {
@@ -647,9 +653,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
       const found =
         (leadId ? leads.find((l) => l.id === leadId) : undefined) ??
         (query
-          ? leads.find((l) =>
-              `${l.name} ${l.company} ${l.phone}`.toLowerCase().includes(query),
-            )
+          ? leads.find((l) => `${l.name} ${l.company} ${l.phone}`.toLowerCase().includes(query))
           : undefined) ??
         (app.selected ? leads.find((l) => l.id === app.selected) : undefined);
 
@@ -695,16 +699,19 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
     }
 
     if (call.name === "get_radar_opportunities") {
-      const limit = typeof args["limit"] === "number" ? Math.min(Math.max(args["limit"], 1), 15) : 6;
-      const ops = analyzeForgottenOpportunities(leads).slice(0, limit).map((op) => ({
-        leadId: op.lead.id,
-        name: op.lead.name,
-        company: op.lead.company,
-        phone: op.lead.phone,
-        stage: op.lead.stage,
-        value: op.lead.value,
-        reason: op.reasonLabel,
-      }));
+      const limit =
+        typeof args["limit"] === "number" ? Math.min(Math.max(args["limit"], 1), 15) : 6;
+      const ops = analyzeForgottenOpportunities(leads)
+        .slice(0, limit)
+        .map((op) => ({
+          leadId: op.lead.id,
+          name: op.lead.name,
+          company: op.lead.company,
+          phone: op.lead.phone,
+          stage: op.lead.stage,
+          value: op.lead.value,
+          reason: op.reasonLabel,
+        }));
       return {
         result: {
           toolCallId: call.id,
@@ -891,7 +898,12 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
       };
       const fields: ResearchField[] = [];
       const researchDate = new Date().toLocaleDateString("pt-BR");
-      const addField = (key: ResearchField["key"], label: string, value: unknown, source: string) => {
+      const addField = (
+        key: ResearchField["key"],
+        label: string,
+        value: unknown,
+        source: string,
+      ) => {
         if (typeof value !== "string" || !value.trim()) return;
         fields.push({ key, label, value: value.trim(), source: `${source} · ${researchDate}` });
       };
@@ -922,12 +934,35 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
           terms: Array.isArray(args["terms"]) ? args["terms"].map(String) : undefined,
         },
       });
-      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : `${res.terms.length} termo(s) sugerido(s)`, data: res.terms } };
+      return {
+        result: {
+          toolCallId: call.id,
+          name: call.name,
+          ok: !res.error,
+          summary: res.error ? `Falha: ${res.error}` : `${res.terms.length} termo(s) sugerido(s)`,
+          data: res.terms,
+        },
+      };
     }
 
     if (call.name === "suggest_b2b_regions") {
-      const res = await runSuggestRegions({ data: { city: String(args["city"] ?? "").trim(), niche: args["niche"] ? String(args["niche"]) : undefined } });
-      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : `${res.regions.length} região(ões) sugerida(s)`, data: res.regions } };
+      const res = await runSuggestRegions({
+        data: {
+          city: String(args["city"] ?? "").trim(),
+          niche: args["niche"] ? String(args["niche"]) : undefined,
+        },
+      });
+      return {
+        result: {
+          toolCallId: call.id,
+          name: call.name,
+          ok: !res.error,
+          summary: res.error
+            ? `Falha: ${res.error}`
+            : `${res.regions.length} região(ões) sugerida(s)`,
+          data: res.regions,
+        },
+      };
     }
 
     if (call.name === "diagnose_b2b_search") {
@@ -938,15 +973,38 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
           leadCount: typeof args["leadCount"] === "number" ? args["leadCount"] : 0,
           radiusKm: typeof args["radiusKm"] === "number" ? args["radiusKm"] : 0,
           terms: Array.isArray(args["terms"]) ? args["terms"].map(String) : [],
-          stats: (args["stats"] && typeof args["stats"] === "object" ? (args["stats"] as Record<string, unknown>) : {}) as never,
+          stats: (args["stats"] && typeof args["stats"] === "object"
+            ? (args["stats"] as Record<string, unknown>)
+            : {}) as never,
         },
       });
-      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : "Diagnóstico gerado", data: res.text } };
+      return {
+        result: {
+          toolCallId: call.id,
+          name: call.name,
+          ok: !res.error,
+          summary: res.error ? `Falha: ${res.error}` : "Diagnóstico gerado",
+          data: res.text,
+        },
+      };
     }
 
     if (call.name === "answer_b2b_question") {
-      const res = await runB2BAnswer({ data: { question: String(args["question"] ?? ""), context: args["context"] ? String(args["context"]) : "" } });
-      return { result: { toolCallId: call.id, name: call.name, ok: !res.error, summary: res.error ? `Falha: ${res.error}` : "Resposta B2B gerada", data: res.text } };
+      const res = await runB2BAnswer({
+        data: {
+          question: String(args["question"] ?? ""),
+          context: args["context"] ? String(args["context"]) : "",
+        },
+      });
+      return {
+        result: {
+          toolCallId: call.id,
+          name: call.name,
+          ok: !res.error,
+          summary: res.error ? `Falha: ${res.error}` : "Resposta B2B gerada",
+          data: res.text,
+        },
+      };
     }
 
     return {
@@ -1002,7 +1060,9 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
         toast.success(`${created} lead(s) importado(s) para o funil!`);
       } else if (action.toolName === "update_lead") {
         const leadId = String(args["leadId"] ?? "");
-        const patch = (args["patch"] && typeof args["patch"] === "object" ? args["patch"] : {}) as Partial<Lead>;
+        const patch = (
+          args["patch"] && typeof args["patch"] === "object" ? args["patch"] : {}
+        ) as Partial<Lead>;
         await app.updateLead(leadId, patch);
         toast.success("Lead atualizado com sucesso!");
       } else if (action.toolName === "add_lead_note") {
@@ -1082,9 +1142,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
       attachments: displayAttachments,
     };
 
-    const nextMessages = isRetry
-      ? messages.filter((m) => !m.isError)
-      : [...messages, userMsg];
+    const nextMessages = isRetry ? messages.filter((m) => !m.isError) : [...messages, userMsg];
 
     setMessages(nextMessages);
     setLoading(true);
@@ -1332,7 +1390,7 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
     }
     const selectedKeys = applyAll
       ? research.fields.map((f) => f.key)
-      : researchSelections[messageId] ?? [];
+      : (researchSelections[messageId] ?? []);
     const patch: Partial<Lead> = {};
     for (const field of research.fields) {
       if (!selectedKeys.includes(field.key)) continue;
@@ -1396,7 +1454,9 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <h3 className="font-bold text-xs text-foreground truncate">Alliar Intelligence</h3>
+                  <h3 className="font-bold text-xs text-foreground truncate">
+                    Alliar Intelligence
+                  </h3>
                   <span className="rounded-full bg-emerald-500/10 px-1.5 py-0.2 text-[9px] font-bold text-emerald-600">
                     Online
                   </span>
@@ -1434,7 +1494,11 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
                 onClick={() => setMinimized(!minimized)}
                 title={minimized ? "Expandir" : "Minimizar"}
               >
-                {minimized ? <Maximize2 className="size-3.5" /> : <Minimize2 className="size-3.5" />}
+                {minimized ? (
+                  <Maximize2 className="size-3.5" />
+                ) : (
+                  <Minimize2 className="size-3.5" />
+                )}
               </Button>
               <Button
                 variant="ghost"
@@ -1463,7 +1527,9 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
                     <div key={d.id} className="rounded border bg-background/70 p-1.5 space-y-0.5">
                       <div className="flex justify-between text-muted-foreground">
                         <span>{d.provider}</span>
-                        <span>{d.at} · {d.historyCount} msgs</span>
+                        <span>
+                          {d.at} · {d.historyCount} msgs
+                        </span>
                       </div>
                       {d.toolCalls && (
                         <div className="text-primary">
@@ -1592,7 +1658,9 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
                                   </div>
                                 ) : (
                                   <div className="text-[10px] font-semibold text-muted-foreground">
-                                    {act.status === "confirmed" ? "✅ Confirmada e executada" : "❌ Cancelada"}
+                                    {act.status === "confirmed"
+                                      ? "✅ Confirmada e executada"
+                                      : "❌ Cancelada"}
                                   </div>
                                 )}
                               </div>
@@ -1602,13 +1670,18 @@ export function AiCopilot({ activePath }: { activePath?: string }) {
 
                         {m.research && (
                           <div className="mt-2 border-t border-border/40 pt-2 space-y-1.5">
-                            <p className="font-semibold">Dados encontrados — revise antes de aplicar</p>
+                            <p className="font-semibold">
+                              Dados encontrados — revise antes de aplicar
+                            </p>
                             {m.research.fields.map((field) => {
                               const selected = (
                                 researchSelections[m.id] ?? m.research!.fields.map((f) => f.key)
                               ).includes(field.key);
                               return (
-                                <label key={field.key} className="flex items-start gap-1.5 leading-snug">
+                                <label
+                                  key={field.key}
+                                  className="flex items-start gap-1.5 leading-snug"
+                                >
                                   <input
                                     type="checkbox"
                                     className="mt-0.5"

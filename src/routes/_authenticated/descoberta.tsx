@@ -165,6 +165,7 @@ export function DiscoveryPage() {
   const [contactFilter, setContactFilter] = useState<
     | "todos"
     | "com_whatsapp"
+    | "prontos_contato"
     | "com_email"
     | "com_site"
     | "com_cnpj"
@@ -407,6 +408,8 @@ export function DiscoveryPage() {
 
     if (contactFilter === "com_whatsapp")
       filtered = filtered.filter((l) => (l.phones ?? []).some((p) => p.whatsappLikely));
+    else if (contactFilter === "prontos_contato")
+      filtered = filtered.filter((l) => (l.phones ?? []).length > 0 || (l.emails ?? []).length > 0);
     else if (contactFilter === "com_email")
       filtered = filtered.filter((l) => (l.emails ?? []).length > 0 || !!l.fiscal?.email);
     else if (contactFilter === "com_site") filtered = filtered.filter((l) => !!l.website);
@@ -1188,21 +1191,29 @@ export function DiscoveryPage() {
 
   async function toPipeline() {
     let ok = 0;
-    const existingPhones = new Set(
-      app.leads.map((l) => (l.phone || "").replace(/\D/g, "").slice(-8)),
-    );
-    const existingCnpjs = new Set(
-      app.leads.map((l) => (l.cnpj || "").replace(/\D/g, "")).filter(Boolean),
-    );
+    let skipped = 0;
+    const normDomain = (u) => {
+      if (!u) return "";
+      try { return new URL(u.startsWith("http") ? u : `https://${u}`).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; }
+    };
+    const existingPhones = new Set(app.leads.map((l) => (l.phone || "").replace(/\D/g, "").slice(-8)).filter((p) => p.length >= 8));
+    const existingCnpjs = new Set(app.leads.map((l) => (l.cnpj || "").replace(/\D/g, "")).filter(Boolean));
+    const existingEmails = new Set(app.leads.map((l) => (l.email || "").trim().toLowerCase()).filter(Boolean));
+    const existingDomains = new Set(app.leads.map((l) => normDomain((l as any).website || (l as any).site)).filter(Boolean));
 
     for (const l of chosen) {
       const cleanCnpj = (l.cnpj || "").replace(/\D/g, "");
       const phone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
       const cleanPhone = (phone?.e164 || "").replace(/\D/g, "").slice(-8);
+      const email = (l.emails[0]?.value || "").trim().toLowerCase();
+      const domain = normDomain(l.website);
 
-      // Deduplicação automática por CNPJ ou Telefone normalizado
-      if (cleanCnpj && existingCnpjs.has(cleanCnpj)) continue;
-      if (cleanPhone && existingPhones.has(cleanPhone)) continue;
+      const isDup =
+        (cleanCnpj && existingCnpjs.has(cleanCnpj)) ||
+        (cleanPhone.length >= 8 && existingPhones.has(cleanPhone)) ||
+        (email && existingEmails.has(email)) ||
+        (domain && existingDomains.has(domain));
+      if (isDup) { skipped++; continue; }
 
       try {
         await app.addLead(
@@ -1226,15 +1237,15 @@ export function DiscoveryPage() {
             : undefined,
         );
         if (cleanCnpj) existingCnpjs.add(cleanCnpj);
-        if (cleanPhone) existingPhones.add(cleanPhone);
+        if (cleanPhone.length >= 8) existingPhones.add(cleanPhone);
+        if (email) existingEmails.add(email);
+        if (domain) existingDomains.add(domain);
         ok++;
       } catch {}
     }
-    toast[ok ? "success" : "info"](
-      ok
-        ? `${ok} lead(s) novos enviados ao funil (duplicados ignorados)`
-        : "Todos os leads selecionados já constam no funil!",
-    );
+    if (ok && skipped) toast.success(`${ok} lead(s) enviados ao funil. ${skipped} j? existiam (ignorados).`);
+    else if (ok) toast.success(`${ok} lead(s) novos enviados ao funil.`);
+    else toast.info(skipped ? `${skipped} lead(s) selecionados j? constam no funil.` : "Nenhum lead para enviar.");
   }
 
   function csv() {
@@ -2876,6 +2887,7 @@ export function DiscoveryPage() {
                 {(
                   [
                     "todos",
+                    "prontos_contato",
                     "com_whatsapp",
                     "com_email",
                     "com_site",
@@ -2897,9 +2909,11 @@ export function DiscoveryPage() {
                   >
                     {f === "todos"
                       ? "Todos"
-                      : f === "com_whatsapp"
-                        ? "Com WhatsApp"
-                        : f === "com_email"
+                      : f === "prontos_contato"
+                        ? "Prontos p/ contato"
+                        : f === "com_whatsapp"
+                          ? "Com WhatsApp"
+                          : f === "com_email"
                           ? "Com e-mail"
                           : f === "com_site"
                             ? "Com site"

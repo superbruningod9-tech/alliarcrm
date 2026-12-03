@@ -167,7 +167,22 @@ export const TAB_GUIDES: Record<string, TabGuide> = {
     name: "Conversas & WhatsApp",
     badge: "Conversas",
     icon: Inbox,
-    keywords: ["Equipe", "vendedor", "vendedora", "audio", "voz", "camera", "foto", "anexo", "pasta", "contato", "notificações", "CRM", "privado", "canal"],
+    keywords: [
+      "Equipe",
+      "vendedor",
+      "vendedora",
+      "audio",
+      "voz",
+      "camera",
+      "foto",
+      "anexo",
+      "pasta",
+      "contato",
+      "notificações",
+      "CRM",
+      "privado",
+      "canal",
+    ],
     shortDesc: "Central de atendimento de mensagens com sugestões de respostas por IA.",
     purpose:
       "Centralizar todas as trocas de mensagens com seus clientes, permitindo disparar respostas rápidas, orçamentos e áudios sem sair do CRM.",
@@ -520,6 +535,7 @@ export function TabTour() {
   const [open, setOpen] = useState(false);
   const [selectedPath, setSelectedPath] = useState(currentPath);
   const [helpQuery, setHelpQuery] = useState("");
+  const [onlyCurrentPage, setOnlyCurrentPage] = useState(true);
   const [activeStep, setActiveStep] = useState(0);
   const [activeButton, setActiveButton] = useState<ButtonGuide | null>(null);
   const [spotlightTarget, setSpotlightTarget] = useState<string | null>(null);
@@ -541,6 +557,7 @@ export function TabTour() {
   const filteredGuideKeys = guideKeys.filter((k) => {
     const g = TAB_GUIDES[k];
     if (!g) return false;
+    if (onlyCurrentPage && k !== selectedPath) return false;
     const q = helpQuery.trim().toLowerCase();
     if (!q) return true;
     const hay = [
@@ -550,8 +567,26 @@ export function TabTour() {
       g.purpose,
       g.proTip,
       ...(g.keywords ?? []),
-      ...g.steps.flatMap((s) => [s.title, s.text, s.details ?? "", s.watchFor ?? "", s.location ?? "", s.target ?? "", s.buttonHelp?.name ?? "", s.buttonHelp?.what ?? "", s.buttonHelp?.why ?? ""]),
-      ...(g.buttons ?? []).flatMap((b) => [b.name, b.location ?? "", b.section ?? "", b.what, b.why, b.whenToUse ?? "", b.whenDisabled ?? ""]),
+      ...g.steps.flatMap((s) => [
+        s.title,
+        s.text,
+        s.details ?? "",
+        s.watchFor ?? "",
+        s.location ?? "",
+        s.target ?? "",
+        s.buttonHelp?.name ?? "",
+        s.buttonHelp?.what ?? "",
+        s.buttonHelp?.why ?? "",
+      ]),
+      ...(g.buttons ?? []).flatMap((b) => [
+        b.name,
+        b.location ?? "",
+        b.section ?? "",
+        b.what,
+        b.why,
+        b.whenToUse ?? "",
+        b.whenDisabled ?? "",
+      ]),
     ]
       .join(" ")
       .toLowerCase();
@@ -566,18 +601,30 @@ export function TabTour() {
   const toggleStep = () => setCompletedSteps((prev) => ({ ...prev, [stepKey]: !prev[stepKey] }));
   const completeStep = () => setCompletedSteps((prev) => ({ ...prev, [stepKey]: true }));
   const activeStepData = currentGuide.steps[activeStep] ?? currentGuide.steps[0];
+  const originElement = activeStepData?.origin?.element ?? activeStepData?.title;
+  const originTarget = activeStepData?.target ?? activeStepData?.origin?.target;
   const origin: HelpOrigin = {
     page: currentGuide.origin?.page ?? currentGuide.name,
     route: currentGuide.origin?.route ?? currentGuide.path,
-    section: activeStepData?.origin?.section ?? activeStepData?.location ?? currentGuide.origin?.section ?? "Passo a passo",
-    ...((activeStepData?.origin?.element ?? activeStepData?.title) ? { element: activeStepData?.origin?.element ?? activeStepData?.title } : {}),
-    location: activeStepData?.location ?? activeStepData?.origin?.location ?? currentGuide.origin?.location ?? `Aba ${currentGuide.badge}`,
-    ...((activeStepData?.target ?? activeStepData?.origin?.target) ? { target: activeStepData?.target ?? activeStepData?.origin?.target } : {}),
+    section:
+      activeStepData?.origin?.section ??
+      activeStepData?.location ??
+      currentGuide.origin?.section ??
+      "Passo a passo",
+    location:
+      activeStepData?.location ??
+      activeStepData?.origin?.location ??
+      currentGuide.origin?.location ??
+      `Aba ${currentGuide.badge}`,
     source: activeStepData?.origin?.source ?? currentGuide.origin?.source ?? "Guia desta aba",
+    ...(originElement ? { element: originElement } : {}),
+    ...(originTarget ? { target: originTarget } : {}),
   };
   const askCopilot = (button?: ButtonGuide | null) => {
     const step = activeStepData ? `Etapa: ${activeStepData.title}. ${activeStepData.text}` : "";
-    const buttonDetail = button ? `Botão: ${button.name}. O que faz: ${button.what}. Por que: ${button.why}. Onde: ${button.location ?? button.section ?? ""}` : "";
+    const buttonDetail = button
+      ? `Botão: ${button.name}. O que faz: ${button.what}. Por que: ${button.why}. Onde: ${button.location ?? button.section ?? ""}`
+      : "";
     const originText = `Origem: página=${origin.page}; rota=${origin.route}; seção=${origin.section}; localização=${origin.location}; elemento=${origin.element ?? ""}; alvo=${origin.target ?? ""}; fonte=${origin.source}`;
     window.dispatchEvent(
       new CustomEvent("alliar:ask-copilot", {
@@ -594,7 +641,9 @@ export function TabTour() {
       }),
     );
   };
-  const pointTo = (target?: string | null) => { if (target) setSpotlightTarget(target); };
+  const pointTo = (target?: string | null) => {
+    if (target) setSpotlightTarget(target);
+  };
 
   const handleNext = () => {
     const nextIdx = (currentIndex + 1) % guideKeys.length;
@@ -659,6 +708,15 @@ export function TabTour() {
                 className="h-8 w-full rounded-lg border bg-background px-3 text-xs outline-none focus:border-primary"
               />
             </label>
+            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={onlyCurrentPage}
+                onChange={(e) => setOnlyCurrentPage(e.target.checked)}
+                className="size-3.5"
+              />{" "}
+              Só esta página
+            </label>
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
               {filteredGuideKeys.map((k) => {
                 const g = TAB_GUIDES[k];
@@ -689,16 +747,52 @@ export function TabTour() {
           <div className="space-y-4 py-2" aria-live="polite">
             {/* ORIGEM: de onde a ajuda está falando */}
             <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-1.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-primary">De onde esta ajuda fala</h3>
-              <p className="text-xs"><span className="font-semibold">Página: </span>{origin.page} <span className="text-muted-foreground">({origin.route})</span></p>
-              <p className="text-xs"><span className="font-semibold">Localização: </span>{origin.location}</p>
-              <p className="text-xs"><span className="font-semibold">Seção: </span>{origin.section}</p>
-              {origin.element && <p className="text-xs"><span className="font-semibold">Elemento: </span>{origin.element}</p>}
-              {origin.target && <p className="text-xs font-mono text-muted-foreground">alvo: {origin.target}</p>}
+              <h3 className="text-xs font-bold uppercase tracking-wider text-primary">
+                De onde esta ajuda fala
+              </h3>
+              <p className="text-xs">
+                <span className="font-semibold">Página: </span>
+                {origin.page} <span className="text-muted-foreground">({origin.route})</span>
+              </p>
+              <p className="text-xs">
+                <span className="font-semibold">Localização: </span>
+                {origin.location}
+              </p>
+              <p className="text-xs">
+                <span className="font-semibold">Seção: </span>
+                {origin.section}
+              </p>
+              {origin.element && (
+                <p className="text-xs">
+                  <span className="font-semibold">Elemento: </span>
+                  {origin.element}
+                </p>
+              )}
+              {origin.target && (
+                <p className="text-xs font-mono text-muted-foreground">alvo: {origin.target}</p>
+              )}
               <p className="text-xs text-muted-foreground">Fonte: {origin.source}</p>
               <div className="flex flex-wrap gap-2 pt-1">
-                <button type="button" onClick={() => pointTo(origin.target ?? activeStepData?.target ?? `[data-help-id="${currentGuide.path}"]`)} className="rounded-lg border px-2 py-1 text-[11px] hover:bg-muted">Mostrar no lugar</button>
-                <button type="button" onClick={() => askCopilot(activeStepData?.buttonHelp ?? null)} className="rounded-lg border px-2 py-1 text-[11px] hover:bg-muted">Perguntar à IA com origem</button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    pointTo(
+                      origin.target ??
+                        activeStepData?.target ??
+                        `[data-help-id="${currentGuide.path}"]`,
+                    )
+                  }
+                  className="rounded-lg border px-2 py-1 text-[11px] hover:bg-muted"
+                >
+                  Mostrar no lugar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => askCopilot(activeStepData?.buttonHelp ?? null)}
+                  className="rounded-lg border px-2 py-1 text-[11px] hover:bg-muted"
+                >
+                  Perguntar à IA com origem
+                </button>
               </div>
             </div>
 
@@ -896,27 +990,111 @@ export function TabTour() {
             {/* BOTÕES POR QUE FUNCIONAM */}
             {(currentGuide.buttons?.length ?? 0) > 0 && (
               <div className="rounded-xl border bg-card p-4 space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Botões desta página · por que funcionam</h3>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Botões desta página · por que funcionam
+                </h3>
                 <div className="max-h-72 space-y-1.5 overflow-y-auto">
                   {currentGuide.buttons!.map((b, i) => (
-                    <details key={`${b.name}-${i}`} className={cn("rounded-lg border p-2", activeButton?.name === b.name && "border-primary")} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) { setActiveButton(b); pointTo(b.target ?? b.location ?? `[data-help-id="${b.name}"]`); } }}>
+                    <details
+                      key={`${b.name}-${i}`}
+                      className={cn(
+                        "rounded-lg border p-2",
+                        activeButton?.name === b.name && "border-primary",
+                      )}
+                      onToggle={(e) => {
+                        if ((e.target as HTMLDetailsElement).open) {
+                          setActiveButton(b);
+                          pointTo(b.target ?? b.location ?? `[data-help-id="${b.name}"]`);
+                        }
+                      }}
+                    >
                       <summary className="cursor-pointer text-xs font-semibold">{b.name}</summary>
                       <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-                        <p><span className="font-semibold text-foreground">Onde: </span>{b.location ?? b.section ?? "—"} {b.page ? `· ${b.page}` : ""}</p>
-                        <p><span className="font-semibold text-foreground">O que faz: </span>{b.what}</p>
-                        <p><span className="font-semibold text-foreground">Por que funciona: </span>{b.why}</p>
-                        {b.whenToUse && <p><span className="font-semibold text-foreground">Quando usar: </span>{b.whenToUse}</p>}
-                        {b.before && <p><span className="font-semibold text-foreground">Antes: </span>{b.before}</p>}
-                        {b.after && <p><span className="font-semibold text-foreground">Depois: </span>{b.after}</p>}
-                        {b.sideEffects && <p><span className="font-semibold text-foreground">Efeitos: </span>{b.sideEffects}</p>}
-                        {b.whenDisabled && <p><span className="font-semibold text-foreground">Quando desabilita: </span>{b.whenDisabled}</p>}
-                        {b.requiredPermission && <p><span className="font-semibold text-foreground">Permissão: </span>{b.requiredPermission}</p>}
-                        {b.keyboard && <p><span className="font-semibold text-foreground">Teclado: </span>{b.keyboard}</p>}
-                        {b.commonMistakes?.length ? <p><span className="font-semibold text-foreground">Erros comuns: </span>{b.commonMistakes.join("; ")}</p> : null}
-                        {b.fix && <p><span className="font-semibold text-foreground">Correção: </span>{b.fix}</p>}
+                        <p>
+                          <span className="font-semibold text-foreground">Onde: </span>
+                          {b.location ?? b.section ?? "—"} {b.page ? `· ${b.page}` : ""}
+                        </p>
+                        <p>
+                          <span className="font-semibold text-foreground">O que faz: </span>
+                          {b.what}
+                        </p>
+                        <p>
+                          <span className="font-semibold text-foreground">Por que funciona: </span>
+                          {b.why}
+                        </p>
+                        {b.whenToUse && (
+                          <p>
+                            <span className="font-semibold text-foreground">Quando usar: </span>
+                            {b.whenToUse}
+                          </p>
+                        )}
+                        {b.before && (
+                          <p>
+                            <span className="font-semibold text-foreground">Antes: </span>
+                            {b.before}
+                          </p>
+                        )}
+                        {b.after && (
+                          <p>
+                            <span className="font-semibold text-foreground">Depois: </span>
+                            {b.after}
+                          </p>
+                        )}
+                        {b.sideEffects && (
+                          <p>
+                            <span className="font-semibold text-foreground">Efeitos: </span>
+                            {b.sideEffects}
+                          </p>
+                        )}
+                        {b.whenDisabled && (
+                          <p>
+                            <span className="font-semibold text-foreground">
+                              Quando desabilita:{" "}
+                            </span>
+                            {b.whenDisabled}
+                          </p>
+                        )}
+                        {b.requiredPermission && (
+                          <p>
+                            <span className="font-semibold text-foreground">Permissão: </span>
+                            {b.requiredPermission}
+                          </p>
+                        )}
+                        {b.keyboard && (
+                          <p>
+                            <span className="font-semibold text-foreground">Teclado: </span>
+                            {b.keyboard}
+                          </p>
+                        )}
+                        {b.commonMistakes?.length ? (
+                          <p>
+                            <span className="font-semibold text-foreground">Erros comuns: </span>
+                            {b.commonMistakes.join("; ")}
+                          </p>
+                        ) : null}
+                        {b.fix && (
+                          <p>
+                            <span className="font-semibold text-foreground">Correção: </span>
+                            {b.fix}
+                          </p>
+                        )}
                         <div className="flex flex-wrap gap-2 pt-1">
-                          <button type="button" onClick={() => pointTo(b.target ?? b.location ?? `[data-help-id="${b.name}"]`)} className="rounded border px-2 py-0.5 text-[10px] hover:bg-muted">Mostrar botão</button>
-                          <button type="button" onClick={() => askCopilot(b)} className="rounded border px-2 py-0.5 text-[10px] hover:bg-muted">Perguntar à IA</button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              pointTo(b.target ?? b.location ?? `[data-help-id="${b.name}"]`)
+                            }
+                            className="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
+                          >
+                            Mostrar botão
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => askCopilot(b)}
+                            className="rounded border px-2 py-0.5 text-[10px] hover:bg-muted"
+                          >
+                            Perguntar à IA
+                          </button>
                         </div>
                       </div>
                     </details>
@@ -926,7 +1104,23 @@ export function TabTour() {
             )}
 
             {(currentGuide.related?.length ?? 0) > 0 && (
-              <div className="rounded-xl border bg-card p-4 space-y-1.5"><h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Relacionado</h3><div className="flex flex-wrap gap-1.5">{currentGuide.related!.map((r) => <button key={r} type="button" onClick={() => selectGuide(r)} className="rounded-full border px-2 py-1 text-[11px] hover:bg-muted">{TAB_GUIDES[r]?.badge ?? r}</button>)}</div></div>
+              <div className="rounded-xl border bg-card p-4 space-y-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Relacionado
+                </h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {currentGuide.related!.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => selectGuide(r)}
+                      className="rounded-full border px-2 py-1 text-[11px] hover:bg-muted"
+                    >
+                      {TAB_GUIDES[r]?.badge ?? r}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
@@ -966,27 +1160,81 @@ export function TabTour() {
 function Spotlight({ target, onClose }: { target: string | null; onClose: () => void }) {
   const [rect, setRect] = useState<DOMRect | null>(null);
   useEffect(() => {
-    if (!target) { setRect(null); return; }
-    const el = document.querySelector(target.startsWith("[") || target.startsWith(".") || target.startsWith("#") ? target : `[data-help-id="${CSS.escape(target)}"]`);
-    if (!el) { setRect(null); return; }
-    el.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (!target) {
+      setRect(null);
+      return;
+    }
+    const el = document.querySelector(
+      target.startsWith("[") || target.startsWith(".") || target.startsWith("#")
+        ? target
+        : `[data-help-id="${CSS.escape(target)}"]`,
+    );
+    if (!el) {
+      setRect(null);
+      return;
+    }
+    el.scrollIntoView({
+      block: "center",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
     el.classList.add("alliar-help-highlight");
     const update = () => setRect(el.getBoundingClientRect());
     update();
     const id = window.setTimeout(update, 250);
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", update);
-    return () => { window.clearTimeout(id); el.classList.remove("alliar-help-highlight"); window.removeEventListener("scroll", update, true); window.removeEventListener("resize", update); };
-  }, [target]);
-  if (!target || !rect) return <style>{`.alliar-help-highlight{outline:3px solid hsl(var(--primary));outline-offset:3px;border-radius:8px;}`}</style>;
-  return (
-    <div className="pointer-events-none fixed inset-0 z-[60]">
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      window.clearTimeout(id);
+      el.classList.remove("alliar-help-highlight");
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("keydown", key);
+    };
+  }, [target, onClose]);
+  if (!target || !rect)
+    return (
       <style>{`.alliar-help-highlight{outline:3px solid hsl(var(--primary));outline-offset:3px;border-radius:8px;}`}</style>
-      <div className="absolute rounded-lg border-2 border-primary" style={{ left: rect.left - 4, top: rect.top - 4, width: rect.width + 8, height: rect.height + 8, boxShadow: "0 0 0 9999px rgba(0,0,0,0.18)" }} />
-      <div className="pointer-events-auto absolute max-w-xs rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-lg" style={{ left: Math.min(window.innerWidth - 280, Math.max(8, rect.left)), top: Math.min(window.innerHeight - 120, rect.bottom + 8) }}>
+    );
+  return (
+    <div
+      className="pointer-events-none fixed inset-0 z-[60]"
+      role="dialog"
+      aria-label="Indicação da localização da ajuda"
+      aria-live="polite"
+    >
+      <style>{`.alliar-help-highlight{outline:3px solid hsl(var(--primary));outline-offset:3px;border-radius:8px;}`}</style>
+      <div
+        className="absolute rounded-lg border-2 border-primary"
+        style={{
+          left: rect.left - 4,
+          top: rect.top - 4,
+          width: rect.width + 8,
+          height: rect.height + 8,
+          boxShadow: "0 0 0 9999px rgba(0,0,0,0.18)",
+        }}
+      />
+      <div
+        className="pointer-events-auto absolute max-w-xs rounded-lg border bg-popover p-2 text-xs text-popover-foreground shadow-lg"
+        style={{
+          left: Math.min(window.innerWidth - 280, Math.max(8, rect.left)),
+          top: Math.min(window.innerHeight - 120, rect.bottom + 8),
+        }}
+      >
         <p className="font-semibold">Apontando: {target}</p>
-        <p className="mt-1 text-muted-foreground">Localização e explicação vêm do guia desta aba.</p>
-        <button type="button" onClick={onClose} className="mt-1 rounded border px-2 py-0.5 hover:bg-muted">Fechar indicação</button>
+        <p className="mt-1 text-muted-foreground">
+          Localização e explicação vêm do guia desta aba.
+        </p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-1 rounded border px-2 py-0.5 hover:bg-muted"
+        >
+          Fechar indicação
+        </button>
       </div>
     </div>
   );

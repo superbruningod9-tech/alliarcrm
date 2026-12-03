@@ -77,7 +77,16 @@ export function GuidedHelp({
 }
 
 /** Non-wrapper helper for any element that supports data attributes. */
-export function helpProps(p: { id: string; title?: string; explanation?: string; why?: string; location?: string; page?: string; section?: string; target?: string }) {
+export function helpProps(p: {
+  id: string;
+  title?: string;
+  explanation?: string;
+  why?: string;
+  location?: string;
+  page?: string;
+  section?: string;
+  target?: string;
+}) {
   return {
     "data-help-id": p.id,
     "data-help-title": p.title,

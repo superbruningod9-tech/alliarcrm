@@ -211,6 +211,8 @@ export function DiscoveryPage() {
   const discoverByNeighborhoodsRef = useServerFn(discoverByNeighborhoods);
   const [progressive, setProgressive] = useState(false);
   const progressiveCancelRef = useRef(false);
+  const [campaignBusy, setCampaignBusy] = useState(false);
+  const [campaignProgress, setCampaignProgress] = useState<{ done: number; total: number; term: string } | null>(null);
   const [progressLog, setProgressLog] = useState<
     {
       radiusKm: number;
@@ -548,8 +550,62 @@ export function DiscoveryPage() {
       setContinuing(false);
     }
   }
+  }
 
-  /** Expansão geográfica progressiva: laços de raio com deduplicação e limites configurados. */
+  /** Campanha por termos: roda buscas separadas por termo para maximizar volume, com dedupe. */
+  async function runTermCampaign() {
+    if (!niche.trim()) { toast.error("Informe um nicho ou segmento"); return; }
+    const base = Array.from(new Set([
+      ...niche.split(",").map((s) => s.trim()).filter(Boolean),
+      ...selectedCnaes.map((c) => findCnaeByCode(c)?.description ?? c),
+      ...aiTerms,
+    ])).filter(Boolean).slice(0, 8);
+    if (base.length < 2) { toast.info("Adicione mais termos (ou use Sugest?es IA) para rodar campanha."); return; }
+    const center = shape?.type==="circle"?shape.center:(CITIES[city]??Object.values(CITIES)[0]);
+    const area = shape ?? { type: "circle" as const, center, radiusKm };
+    setCampaignBusy(true);
+    setCampaignProgress({ done: 0, total: base.length, term: base[0] });
+    const seen = new Set(leads.map((l) => l.key));
+    let addedTotal = 0;
+    try {
+      for (let i = 0; i < base.length; i++) {
+        const term = base[i];
+        setCampaignProgress({ done: i, total: base.length, term });
+        try {
+          const r = await discoverArea({
+            data: {
+              niches: [term],
+              extraTerms: base.filter((t) => t !== term).slice(0, 20),
+              expand,
+              area: area as never,
+              enrich: false,
+              city,
+              allowPaid,
+            },
+          });
+          const fresh: MasterLead[] = [];
+          for (const l of ((r.leads ?? []) as MasterLead[])) {
+            if (seen.has(l.key)) continue;
+            seen.add(l.key);
+            fresh.push(l);
+          }
+          if (fresh.length) {
+            addedTotal += fresh.length;
+            setLeads((prev) => [...prev, ...fresh]);
+          }
+        } catch (e) {
+          console.error("campanha termo", term, e);
+        }
+      }
+      setCampaignProgress({ done: base.length, total: base.length, term: "" });
+      toast.success(`Campanha conclu?da: +${addedTotal} lead(s) novo(s) em ${base.length} termos.`);
+    } finally {
+      setCampaignBusy(false);
+      setTimeout(() => setCampaignProgress(null), 1500);
+    }
+  }
+
+  /** Expans?o geogr?fica progressiva: la?os de raio com deduplica??o e limites configurados. */
   async function runProgressiveExpansion() {
     if (!niche.trim()) {
       toast.error("Informe um nicho ou segmento");
@@ -1467,6 +1523,16 @@ export function DiscoveryPage() {
             Parar expansão
           </Button>
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void runTermCampaign()}
+          disabled={campaignBusy || progressive || busy}
+          title="Roda buscas separadas por termo/sinônimo para aumentar volume (com dedupe)"
+        >
+          {campaignBusy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
+          {campaignBusy && campaignProgress ? `Campanha ${campaignProgress.done}/${campaignProgress.total}` : "Campanha por termos"}
+        </Button>
         <label
           className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-[11px] cursor-pointer"
           title="Serper e Firecrawl podem gerar cobrança por consulta. Só são usados se você tiver chave salva no backend e marcar esta opção."
@@ -2652,6 +2718,12 @@ export function DiscoveryPage() {
             )}
 
             {/* Barra de Ações em Lote e Atualização Inteligente */}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span><strong className="text-foreground">{displayedLeads.length}</strong> exibidos</span>
+              <span>• <strong className="text-emerald-600">{displayedLeads.filter((l) => !isInFunnel(l)).length}</strong> novos no funil</span>
+              <span>• <strong className="text-slate-600">{displayedLeads.filter((l) => isInFunnel(l)).length}</strong> já no CRM</span>
+              {sel.size > 0 && <span>• <strong className="text-primary">{sel.size}</strong> selecionados</span>}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -2665,6 +2737,22 @@ export function DiscoveryPage() {
                 }
               >
                 {sel.size === displayedLeads.length ? "Desmarcar todos" : "Selecionar todos"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSel(new Set(displayedLeads.filter((l) => !isInFunnel(l)).map((l) => l.key)))}
+                title="Seleciona apenas leads que ainda não estão no funil"
+              >
+                Só novos
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSel(new Set(displayedLeads.filter((l) => (l.phones ?? []).length > 0 || (l.emails ?? []).length > 0).map((l) => l.key)))}
+                title="Seleciona leads com telefone ou e-mail"
+              >
+                Prontos p/ contato
               </Button>
 
               {/* BOTÃO ATUALIZAR PESQUISA (COMPLETO) */}

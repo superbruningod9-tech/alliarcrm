@@ -2045,3 +2045,157 @@ export const suggestLookalikeSearch = createServerFn({ method: "POST" })
       },
     };
   });
+
+
+// ??? Saved searches (DB-backed, fallback handled in UI) ??????????????????????
+const b2bSavedSearchSchema = z.object({
+  tenantId: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+  params: z.record(z.any()).default({}),
+  shared: z.boolean().default(false),
+  lastRunAt: z.string().optional().nullable(),
+  lastResultCount: z.number().int().min(0).optional().nullable(),
+  lastNewCount: z.number().int().min(0).optional().nullable(),
+});
+
+export const listB2BSavedSearches = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ tenantId: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const sb = context.supabase as any;
+    const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
+    if (!ok) return { error: "Sem acesso a esta empresa.", searches: [] as any[] };
+    const { data: rows, error } = await sb
+      .from("b2b_saved_searches")
+      .select("*")
+      .eq("tenant_id", data.tenantId)
+      .order("updated_at", { ascending: false })
+      .limit(50);
+    if (error) return { error: error.message?.includes("does not exist") ? "migration_missing" : "N?o foi poss?vel listar pesquisas salvas.", searches: [] as any[] };
+    return { error: null, searches: rows ?? [] };
+  });
+
+export const saveB2BSavedSearch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => b2bSavedSearchSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    const sb = context.supabase as any;
+    const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
+    if (!ok) return { error: "Sem acesso a esta empresa.", search: null as any };
+    const row = {
+      tenant_id: data.tenantId,
+      user_id: context.userId,
+      name: data.name,
+      params: data.params ?? {},
+      shared: !!data.shared,
+      last_run_at: data.lastRunAt ?? null,
+      last_result_count: data.lastResultCount ?? null,
+      last_new_count: data.lastNewCount ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    const { data: s, error } = await sb.from("b2b_saved_searches").insert(row).select("*").single();
+    if (error) return { error: error.message?.includes("does not exist") ? "migration_missing" : "N?o foi poss?vel salvar pesquisa.", search: null as any };
+    return { error: null, search: s };
+  });
+
+export const updateB2BSavedSearch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ tenantId: z.string().uuid(), id: z.string().uuid(), patch: z.record(z.any()) }).parse(input))
+  .handler(async ({ context, data }) => {
+    const sb = context.supabase as any;
+    const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
+    if (!ok) return { error: "Sem acesso a esta empresa." };
+    const patch = { ...data.patch, updated_at: new Date().toISOString() };
+    delete (patch as any).tenant_id; delete (patch as any).user_id; delete (patch as any).id;
+    const { error } = await sb.from("b2b_saved_searches").update(patch).eq("id", data.id).eq("tenant_id", data.tenantId);
+    if (error) return { error: error.message?.includes("does not exist") ? "migration_missing" : "N?o foi poss?vel atualizar pesquisa." };
+    return { error: null };
+  });
+
+export const deleteB2BSavedSearch = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ tenantId: z.string().uuid(), id: z.string().uuid() }).parse(input))
+  .handler(async ({ context, data }) => {
+    const sb = context.supabase as any;
+    const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
+    if (!ok) return { error: "Sem acesso a esta empresa." };
+    const { error } = await sb.from("b2b_saved_searches").delete().eq("id", data.id).eq("tenant_id", data.tenantId);
+    if (error) return { error: error.message?.includes("does not exist") ? "migration_missing" : "N?o foi poss?vel excluir pesquisa." };
+    return { error: null };
+  });
+
+
+// ??? Import discovered leads to CRM funnel with report ????????????????????????
+export const importDiscoveredToCrm = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    tenantId: z.string().uuid(),
+    leads: z.array(z.object({ key: z.string().max(300), name: z.string().max(300) }).passthrough()).min(1).max(100),
+  }).parse(input))
+  .handler(async ({ context, data }) => {
+    const sb = context.supabase as any;
+    const { data: ok } = await sb.rpc("is_member", { t: data.tenantId });
+    if (!ok) return { error: "Sem acesso a esta empresa.", report: null as any };
+
+    const normPhone = (v: unknown) => String(v || "").replace(/\D/g, "").slice(-8);
+    const normCnpj = (v: unknown) => String(v || "").replace(/\D/g, "");
+    const normEmail = (v: unknown) => String(v || "").trim().toLowerCase();
+    const normDomain = (v: unknown) => { try { const u=String(v||""); if(!u) return ""; return new URL(u.startsWith("http")?u:`https://${u}`).hostname.replace(/^www\./,"").toLowerCase(); } catch { return ""; } };
+    const isLostStage = (s: unknown) => /perd|desqualif|lost|disqual/i.test(String(s || ""));
+
+    const { data: existing } = await sb.from("leads").select("id,cnpj,phone,email,stage,contacts(company,cnpj,phone,email)").eq("tenant_id", data.tenantId).limit(3000);
+    const existingCnpjs = new Set<string>(); const existingPhones = new Set<string>(); const existingEmails = new Set<string>();
+    const lostCnpjs = new Set<string>(); const lostPhones = new Set<string>(); const lostEmails = new Set<string>();
+    for (const l of (existing ?? []) as any[]) {
+      const c = normCnpj(l.cnpj || l.contacts?.cnpj);
+      const p = normPhone(l.phone || l.contacts?.phone);
+      const e = normEmail(l.email || l.contacts?.email);
+      const lost = isLostStage(l.stage);
+      if (c) (lost ? lostCnpjs : existingCnpjs).add(c);
+      if (p.length >= 8) (lost ? lostPhones : existingPhones).add(p);
+      if (e) (lost ? lostEmails : existingEmails).add(e);
+    }
+
+    const results: Array<{ key: string; name: string; status: "criado"|"ignorado"|"suprimido"|"erro"; reason: string }> = [];
+    let created = 0, ignored = 0, suppressed = 0, errors = 0;
+
+    for (const raw of data.leads as any[]) {
+      const name = String(raw.name || "").slice(0, 300);
+      const key = String(raw.key || name);
+      const cnpj = normCnpj(raw.cnpj || raw.fiscal?.cnpj);
+      const phoneObj = (raw.phones || []).find((p: any) => p.whatsappLikely) || (raw.phones || [])[0];
+      const phone = String(phoneObj?.e164 || "");
+      const phoneNorm = normPhone(phone);
+      const email = normEmail(raw.emails?.[0]?.value);
+      const domain = normDomain(raw.website);
+
+      if ((cnpj && lostCnpjs.has(cnpj)) || (phoneNorm.length>=8 && lostPhones.has(phoneNorm)) || (email && lostEmails.has(email))) {
+        suppressed++; results.push({ key, name, status: "suprimido", reason: "Lead em est?gio perdido/desqualificado no CRM" }); continue;
+      }
+      if ((cnpj && existingCnpjs.has(cnpj)) || (phoneNorm.length>=8 && existingPhones.has(phoneNorm)) || (email && existingEmails.has(email))) {
+        ignored++; results.push({ key, name, status: "ignorado", reason: "J? existe no funil (CNPJ/telefone/e-mail)" }); continue;
+      }
+
+      try {
+        const { data: leadId, error } = await sb.rpc("create_lead", {
+          t: data.tenantId,
+          contact_name: name,
+          contact_company: name,
+          contact_phone: phone,
+          contact_email: email,
+          deal_value: 2500,
+        });
+        if (error) throw error;
+        // best-effort: save to discovery table as well
+        try { await saveDiscoveredLeads({ data: { tenantId: data.tenantId, leads: [raw] as any } }); } catch {}
+        if (cnpj) existingCnpjs.add(cnpj);
+        if (phoneNorm.length>=8) existingPhones.add(phoneNorm);
+        if (email) existingEmails.add(email);
+        created++; results.push({ key, name, status: "criado", reason: leadId ? `Lead criado (${String(leadId).slice(0,8)})` : "Lead criado" });
+      } catch (e: any) {
+        errors++; results.push({ key, name, status: "erro", reason: e?.message?.slice(0, 120) || "Falha ao criar lead" });
+      }
+    }
+
+    return { error: null, report: { created, ignored, suppressed, errors, results } };
+  });

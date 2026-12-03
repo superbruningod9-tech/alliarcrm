@@ -38,7 +38,7 @@ const TYPE_LABELS: Record<string, string> = {
   extension: "Integrações",
   reminder: "Lembretes",
   alert: "Alertas críticos",
-};
+} as const;
 
 interface NotificationTypeOption {
   id: string;

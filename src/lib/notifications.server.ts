@@ -460,8 +460,8 @@ export const logNotificationDelivery = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => logDeliveryInput.parse(input))
   .handler(async ({ data }): Promise<{ success: boolean; error: string | null }> => {
     try {
-      const { error } = await (supabase
-        .from("notification_delivery_logs") as any)
+      const { error } = await supabaseAny
+        .from("notification_delivery_logs")
         .insert({
           tenant_id: data.tenantId,
           user_id: data.userId,
@@ -498,8 +498,8 @@ export const sendNotificationEmail = createServerFn({ method: "POST" })
     try {
       // Tentar enviar via provedor de e-mail configurado
       // Por enquanto, registramos a tentativa de entrega
-      await (supabase
-        .from("notification_delivery_logs") as any)
+      await supabaseAny
+        .from("notification_delivery_logs")
         .insert({
           tenant_id: data.tenantId,
           user_id: data.userId,
@@ -511,8 +511,8 @@ export const sendNotificationEmail = createServerFn({ method: "POST" })
 
       // TODO: Integrar com provedor de e-mail real (Resend, SendGrid, AWS SES)
       // Por enquanto, marcamos como enviado (simulação)
-      await (supabase
-        .from("notification_delivery_logs") as any)
+      await supabaseAny
+        .from("notification_delivery_logs")
         .update({ status: "sent", sent_at: new Date().toISOString() })
         .eq("tenant_id", data.tenantId)
         .eq("user_id", data.userId)
@@ -551,8 +551,8 @@ export const sendNotificationWhatsApp = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ success: boolean; error: string | null }> => {
     try {
       // Registrar tentativa de entrega
-      await (supabase
-        .from("notification_delivery_logs") as any)
+      await supabaseAny
+        .from("notification_delivery_logs")
         .insert({
           tenant_id: data.tenantId,
           user_id: data.userId,
@@ -564,8 +564,8 @@ export const sendNotificationWhatsApp = createServerFn({ method: "POST" })
 
       // TODO: Integrar com a API do WhatsApp Business existente no CRM
       // Por enquanto, marcamos como enviado (simulação)
-      await (supabase
-        .from("notification_delivery_logs") as any)
+      await supabaseAny
+        .from("notification_delivery_logs")
         .update({ status: "sent", sent_at: new Date().toISOString() })
         .eq("tenant_id", data.tenantId)
         .eq("user_id", data.userId)

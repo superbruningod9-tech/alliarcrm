@@ -500,8 +500,8 @@ export function useNotifications() {
       try {
         await ensureServerFns();
         await createNotificationFn({
-          tenantId: notification.metadata?.tenantId as string ?? "",
-          userId: notification.metadata?.userId as string ?? "",
+          tenantId: String((notification.metadata as Record<string, any> | undefined)?.tenantId ?? ""),
+          userId: String((notification.metadata as Record<string, any> | undefined)?.userId ?? ""),
           type: notification.type,
           priority: notification.priority,
           title: notification.title,
@@ -514,8 +514,8 @@ export function useNotifications() {
         });
         // Re-sincroniza após criação bem-sucedida para obter o ID real do servidor
         await syncNotifications(
-          notification.metadata?.tenantId as string,
-          notification.metadata?.userId as string
+          String((notification.metadata as any)?.tenantId ?? ""),
+          String((notification.metadata as any)?.userId ?? "")
         );
       } catch (e) {
         console.warn("[Notifications] Servidor indisponível, mantendo no localStorage:", e);
@@ -887,7 +887,7 @@ class ExtensionManager {
         message: `${failures.length} extensão(ões) falharam ao processar o evento "${type}".`,
         priority: "medium",
         source: "extension-manager",
-      });
+      } as any);
     }
 
     return results;
@@ -976,7 +976,7 @@ export function useConversationNotifications() {
         { label: "Responder", action: `/inbox?lead=${leadId}` },
         { label: "Ver lead", action: `/contatos?lead=${leadId}` },
       ],
-    });
+    } as any);
 
     extensionManager.emitEvent("conversation.new", {
       leadName,
@@ -1003,7 +1003,7 @@ export function useConversationNotifications() {
       source: channel,
       sourceId: leadId,
       url: `/inbox?lead=${leadId}`,
-    });
+    } as any);
 
     extensionManager.emitEvent("conversation.message", {
       leadName,
@@ -1042,5 +1042,5 @@ export function createSystemNotification(opts: {
     url: opts.url,
     source: opts.source ?? "system",
     actions: opts.actions,
-  });
+  } as any);
 }

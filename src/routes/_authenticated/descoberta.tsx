@@ -56,6 +56,11 @@ import {
   updateDiscoveredSearch,
   refreshSingleBusiness,
   suggestLookalikeSearch,
+  listB2BSavedSearches,
+  saveB2BSavedSearch,
+  deleteB2BSavedSearch,
+  updateB2BSavedSearch,
+  importDiscoveredToCrm,
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
 import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
@@ -213,6 +218,10 @@ export function DiscoveryPage() {
   // Evolução B2B: expansão progressiva + assistência de IA
   const suggestTermsFn = useServerFn(suggestB2BSearchTerms);
   const suggestLookalikeFn = useServerFn(suggestLookalikeSearch);
+  const listB2BSavedSearchesRef = useServerFn(listB2BSavedSearches);
+  const saveB2BSavedSearchRef = useServerFn(saveB2BSavedSearch);
+  const deleteB2BSavedSearchRef = useServerFn(deleteB2BSavedSearch);
+  const importDiscoveredToCrmRef = useServerFn(importDiscoveredToCrm);
   const interpretIntentFn = useServerFn(interpretB2BSearchIntent);
   const suggestRegionsFn = useServerFn(suggestB2BRegions);
   const diagnoseSearchFn = useServerFn(diagnoseB2BSearch);
@@ -223,6 +232,7 @@ export function DiscoveryPage() {
   const [campaignBusy, setCampaignBusy] = useState(false);
   const [campaignProgress, setCampaignProgress] = useState<{ done: number; total: number; term: string } | null>(null);
   const [campaignMaxTerms, setCampaignMaxTerms] = useState(6);
+  const [crmImportReport, setCrmImportReport] = useState<any>(null);
   const [progressLog, setProgressLog] = useState<
     {
       radiusKm: number;
@@ -237,8 +247,30 @@ export function DiscoveryPage() {
   const [aiTerms, setAiTerms] = useState<string[]>([]);
   const [lookalikeBusy, setLookalikeBusy] = useState(false);
   const [lookalike, setLookalike] = useState<{ niches: string[]; cities: string[]; terms: string[]; basedOn: number } | null>(null);
-  const [savedSearches, setSavedSearches] = useState<ReturnType<typeof listSavedSearches>>([]);
-  useEffect(() => { if (app.tenantId) setSavedSearches(listSavedSearches(app.tenantId)); }, [app.tenantId]);
+  const [savedSearches, setSavedSearches] = useState<any[]>([]);
+  const [savedSearchesSource, setSavedSearchesSource] = useState<"db"|"local">("local");
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!app.tenantId) { setSavedSearches([]); return; }
+      try {
+        const r = await listB2BSavedSearchesRef({ data: { tenantId: app.tenantId } });
+        if (!alive) return;
+        if (!(r as any).error && Array.isArray((r as any).searches)) {
+          setSavedSearchesSource("db");
+          setSavedSearches(((r as any).searches).map((s: any) => ({
+            id: s.id, name: s.name, tenantId: s.tenant_id, createdBy: s.user_id, createdAt: s.created_at, updatedAt: s.updated_at,
+            params: s.params || {}, shared: !!s.shared, lastRunAt: s.last_run_at, lastResultCount: s.last_result_count,
+          })));
+          return;
+        }
+      } catch {}
+      if (!alive) return;
+      setSavedSearchesSource("local");
+      setSavedSearches(listSavedSearches(app.tenantId));
+    })();
+    return () => { alive = false; };
+  }, [app.tenantId]);
   const [customTerm, setCustomTerm] = useState("");
   const [intentText, setIntentText] = useState("");
   const [intentPreview, setIntentPreview] = useState<{
@@ -1413,6 +1445,26 @@ export function DiscoveryPage() {
     if (suppressed) parts.push(`${suppressed} suprimido(s)/perdido(s)`);
     if (ok) toast.success(parts.join(" ? "));
     else toast.info(parts.length ? parts.join(" ? ") : "Nenhum lead para enviar.");
+  }
+
+  async function importToCrmServer() {
+    if (!app.tenantId || !chosen.length) return;
+    setBusy(true);
+    setCrmImportReport(null);
+    try {
+      const r = await importDiscoveredToCrmRef({ data: { tenantId: app.tenantId, leads: chosen as any } });
+      if ((r as any).error) { toast.error((r as any).error); return; }
+      const rep = (r as any).report;
+      setCrmImportReport(rep);
+      const parts = [`${rep.created} criado(s)`, `${rep.ignored} ignorado(s)`];
+      if (rep.suppressed) parts.push(`${rep.suppressed} suprimido(s)`);
+      if (rep.errors) parts.push(`${rep.errors} erro(s)`);
+      toast[rep.created ? "success" : "info"](parts.join(" ? "));
+    } catch (e: any) {
+      toast.error(e?.message || "Falha na importa??o server-side.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function csv() {
@@ -2832,6 +2884,31 @@ export function DiscoveryPage() {
               <span>• <strong className="text-amber-600">{displayedLeads.filter((l) => (l.score ?? 0) >= 60).length}</strong> score 60+</span>
               {sel.size > 0 && <span>• <strong className="text-primary">{sel.size}</strong> selecionados</span>}
             </div>
+            {crmImportReport && (
+              <div className="rounded-xl border bg-muted/20 p-3 text-xs space-y-1">
+                <div className="font-semibold">Relatório de importação</div>
+                <div className="flex flex-wrap gap-3 text-muted-foreground">
+                  <span>Criados: <strong className="text-emerald-600">{crmImportReport.created}</strong></span>
+                  <span>Ignorados: <strong>{crmImportReport.ignored}</strong></span>
+                  <span>Suprimidos: <strong className="text-amber-600">{crmImportReport.suppressed}</strong></span>
+                  <span>Erros: <strong className="text-destructive">{crmImportReport.errors}</strong></span>
+                </div>
+                {crmImportReport.created > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-muted-foreground">Cadência pós-descoberta:</span>
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => {
+                      const first = (crmImportReport.results || []).find((r: any) => r.status === "criado");
+                      if (!first) return;
+                      const lead = chosen.find((l) => l.key === first.key) || chosen[0];
+                      const phone = (lead?.phones?.find((p:any)=>p.whatsappLikely) || lead?.phones?.[0])?.e164;
+                      if (phone) window.open(`https://wa.me/${String(phone).replace(/\D/g,"")}?text=${encodeURIComponent(`Olá ${lead?.name || ""}, tudo bem? Vi sua empresa e queria entender se faz sentido conversarmos.`)}`, "_blank");
+                      else toast.info("Lead criado sem WhatsApp/telefone. Configure canal ou use e-mail.");
+                    }}>Abrir WhatsApp (1º criado)</Button>
+                    <span className="text-muted-foreground">Sem envio automático; só abre canal quando disponível.</span>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -2961,6 +3038,15 @@ export function DiscoveryPage() {
               >
                 Enviar {chosen.length} ao funil
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!chosen.length || busy}
+                onClick={() => void importToCrmServer()}
+                title="Importa no servidor com relatório criado/ignorado/suprimido/erro"
+              >
+                Importar c/ relatório
+              </Button>
 
               <Button size="sm" variant="outline" disabled={!chosen.length || busy} onClick={save}>
                 Salvar ficha completa
@@ -2969,24 +3055,28 @@ export function DiscoveryPage() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
+                onClick={async () => {
                   const name = prompt("Nome da pesquisa:");
-                  if (!name) return;
-                  const s = saveSearch({
-                    name,
-                    tenantId: app.tenantId || "default",
-                    createdBy: (app as any).currentUserId || "anon",
-                    params: {
-                      niches: niche.split(",").map((x) => x.trim()).filter(Boolean),
-                      cities: multiCities.length ? multiCities : [city],
-                      state, radiusKm, expand, contactFilter, cnaes: selectedCnaes,
-                    },
-                    shared: false,
-                    lastRunAt: new Date().toISOString(),
-                    lastResultCount: leads.length,
-                  } as any);
-                  setSavedSearches(listSavedSearches(app.tenantId || "default"));
-                  toast.success(`Pesquisa "${s.name}" salva.`);
+                  if (!name || !app.tenantId) return;
+                  const params = {
+                    niches: niche.split(",").map((x) => x.trim()).filter(Boolean),
+                    cities: multiCities.length ? multiCities : [city],
+                    state, radiusKm, expand, contactFilter, cnaes: selectedCnaes,
+                  };
+                  try {
+                    const r = await saveB2BSavedSearchRef({ data: { tenantId: app.tenantId, name, params, shared: false, lastRunAt: new Date().toISOString(), lastResultCount: leads.length, lastNewCount: displayedLeads.filter((l)=>!isInFunnel(l)).length } as any });
+                    if (!(r as any).error && (r as any).search) {
+                      const s: any = (r as any).search;
+                      setSavedSearchesSource("db");
+                      setSavedSearches((prev) => [{ id: s.id, name: s.name, tenantId: s.tenant_id, createdBy: s.user_id, createdAt: s.created_at, updatedAt: s.updated_at, params: s.params || {}, shared: !!s.shared, lastRunAt: s.last_run_at, lastResultCount: s.last_result_count }, ...prev]);
+                      toast.success(`Pesquisa "${name}" salva.`);
+                      return;
+                    }
+                  } catch {}
+                  const s = saveSearch({ name, tenantId: app.tenantId, createdBy: (app as any).currentUserId || "anon", params, shared: false, lastRunAt: new Date().toISOString(), lastResultCount: leads.length } as any);
+                  setSavedSearchesSource("local");
+                  setSavedSearches(listSavedSearches(app.tenantId));
+                  toast.success(`Pesquisa "${s.name}" salva (local).`);
                 }}
               >
                 Salvar pesquisa
@@ -3024,7 +3114,15 @@ export function DiscoveryPage() {
                       <button
                         type="button"
                         className="text-muted-foreground hover:text-destructive ml-1"
-                        onClick={() => { deleteSavedSearch(s.id); setSavedSearches(listSavedSearches(app.tenantId || "default")); }}
+                        onClick={async () => {
+                          if (savedSearchesSource === "db" && app.tenantId) {
+                            try { await deleteB2BSavedSearchRef({ data: { tenantId: app.tenantId, id: s.id } }); } catch {}
+                            setSavedSearches((prev) => prev.filter((x: any) => x.id !== s.id));
+                          } else {
+                            deleteSavedSearch(s.id);
+                            setSavedSearches(listSavedSearches(app.tenantId || "default"));
+                          }
+                        }}
                         title="Excluir"
                       >?</button>
                     </div>

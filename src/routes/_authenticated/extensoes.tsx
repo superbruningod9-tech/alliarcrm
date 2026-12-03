@@ -5,7 +5,7 @@ import { useState } from "react";
 import { PageHeader } from "@/components/alliar/Shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Zap, Slack, Discord, Smartphone, Layout, Trash2, Plus, ShieldAlert } from "lucide-react";
+import { Zap, Slack, Discord, Smartphone, Layout, Trash2, Plus, ShieldAlert, CheckCircle2 } from "lucide-react";
 import { extensionManager, type ExtensionProviderDefinition } from "@/lib/extensions";
 import { useNotifications } from "@/lib/notifications";
 

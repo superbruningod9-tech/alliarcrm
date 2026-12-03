@@ -570,9 +570,9 @@ export function TabTour() {
     page: currentGuide.origin?.page ?? currentGuide.name,
     route: currentGuide.origin?.route ?? currentGuide.path,
     section: activeStepData?.origin?.section ?? activeStepData?.location ?? currentGuide.origin?.section ?? "Passo a passo",
-    element: activeStepData?.origin?.element ?? activeStepData?.title,
+    ...((activeStepData?.origin?.element ?? activeStepData?.title) ? { element: activeStepData?.origin?.element ?? activeStepData?.title } : {}),
     location: activeStepData?.location ?? activeStepData?.origin?.location ?? currentGuide.origin?.location ?? `Aba ${currentGuide.badge}`,
-    target: activeStepData?.target ?? activeStepData?.origin?.target,
+    ...((activeStepData?.target ?? activeStepData?.origin?.target) ? { target: activeStepData?.target ?? activeStepData?.origin?.target } : {}),
     source: activeStepData?.origin?.source ?? currentGuide.origin?.source ?? "Guia desta aba",
   };
   const askCopilot = (button?: ButtonGuide | null) => {

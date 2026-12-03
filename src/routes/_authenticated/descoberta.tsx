@@ -55,12 +55,12 @@ import {
   enrichDiscoveredLeadsBatch,
   updateDiscoveredSearch,
   refreshSingleBusiness,
+  suggestLookalikeSearch,
 } from "@/lib/discovery.functions";
 import { expandNiches } from "@/lib/discovery/synonyms";
 import { EXPANSION_SEQUENCE } from "@/lib/discovery/geo-expansion";
 import {
   suggestB2BSearchTerms,
-  suggestLookalikeSearch,
   interpretB2BSearchIntent,
   suggestB2BRegions,
   diagnoseB2BSearch,
@@ -173,6 +173,9 @@ export function DiscoveryPage() {
     | "com_telefone"
     | "analisadas"
     | "melhor_qualidade"
+    | "sem_site"
+    | "sem_whatsapp"
+    | "bem_avaliados"
   >("todos");
   const [sortMode, setSortMode] = useState<SortMode>("recomendada");
   const [relatedCategories, setRelatedCategories] = useState<string[]>([]);
@@ -229,6 +232,8 @@ export function DiscoveryPage() {
   const [aiTerms, setAiTerms] = useState<string[]>([]);
   const [lookalikeBusy, setLookalikeBusy] = useState(false);
   const [lookalike, setLookalike] = useState<{ niches: string[]; cities: string[]; terms: string[]; basedOn: number } | null>(null);
+  const [savedSearches, setSavedSearches] = useState<ReturnType<typeof listSavedSearches>>([]);
+  useEffect(() => { if (app.tenantId) setSavedSearches(listSavedSearches(app.tenantId)); }, [app.tenantId]);
   const [customTerm, setCustomTerm] = useState("");
   const [intentText, setIntentText] = useState("");
   const [intentPreview, setIntentPreview] = useState<{
@@ -459,6 +464,12 @@ export function DiscoveryPage() {
       filtered = filtered.filter((l) => (l.phones ?? []).length > 0);
     else if (contactFilter === "analisadas")
       filtered = filtered.filter((l) => Boolean(l.siteDiagnosis?.hasSite));
+    else if (contactFilter === "sem_site")
+      filtered = filtered.filter((l) => !l.website);
+    else if (contactFilter === "sem_whatsapp")
+      filtered = filtered.filter((l) => !(l.phones ?? []).some((p) => p.whatsappLikely) && (l.phones ?? []).length > 0);
+    else if (contactFilter === "bem_avaliados")
+      filtered = filtered.filter((l) => (l.rating ?? 0) >= 4.2 && (l.reviewsCount ?? 0) >= 5);
     else if (contactFilter === "melhor_qualidade")
       filtered = [...filtered].sort(
         (a, b) => (b.completeness?.overallScore ?? 0) - (a.completeness?.overallScore ?? 0),
@@ -2235,6 +2246,23 @@ export function DiscoveryPage() {
                   )}
                   Sugerir termos com IA
                 </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={lookalikeBusy}
+                  onClick={() => void runLookalike()}
+                  title="Sugere nichos e cidades com base nos seus clientes ganhos"
+                >
+                  {lookalikeBusy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Target className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />}
+                  Lookalike (clientes ganhos)
+                </Button>
+                {lookalike && lookalike.basedOn > 0 && (
+                  <div className="rounded-lg border bg-emerald-500/5 p-2 text-[11px] space-y-1">
+                    <p className="font-semibold text-emerald-700">Baseado em {lookalike.basedOn} cliente(s) ganho(s)</p>
+                    {lookalike.niches.length > 0 && <p><span className="text-muted-foreground">Nichos:</span> {lookalike.niches.slice(0,5).join(", ")}</p>}
+                    {lookalike.cities.length > 0 && <p><span className="text-muted-foreground">Cidades:</span> {lookalike.cities.slice(0,5).join(", ")}</p>}
+                  </div>
+                )}
                 {aiTerms.length > 0 && (
                   <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
                     <div className="flex items-center justify-between gap-2">
@@ -2888,19 +2916,15 @@ export function DiscoveryPage() {
                     tenantId: app.tenantId || "default",
                     createdBy: (app as any).currentUserId || "anon",
                     params: {
-                      niches: niche
-                        .split(",")
-                        .map((x) => x.trim())
-                        .filter(Boolean),
+                      niches: niche.split(",").map((x) => x.trim()).filter(Boolean),
                       cities: multiCities.length ? multiCities : [city],
-                      state,
-                      radiusKm,
-                      expand,
-                      contactFilter,
-                      cnaes: selectedCnaes,
+                      state, radiusKm, expand, contactFilter, cnaes: selectedCnaes,
                     },
                     shared: false,
-                  });
+                    lastRunAt: new Date().toISOString(),
+                    lastResultCount: leads.length,
+                  } as any);
+                  setSavedSearches(listSavedSearches(app.tenantId || "default"));
                   toast.success(`Pesquisa "${s.name}" salva.`);
                 }}
               >
@@ -2911,6 +2935,42 @@ export function DiscoveryPage() {
                 CSV completo
               </Button>
             </div>
+
+            {savedSearches.length > 0 && (
+              <div className="rounded-xl border bg-muted/20 p-3 space-y-2">
+                <p className="text-xs font-semibold">Pesquisas salvas</p>
+                <div className="flex flex-wrap gap-2">
+                  {savedSearches.slice(0, 8).map((s) => (
+                    <div key={s.id} className="flex items-center gap-1 rounded-lg border bg-background px-2 py-1 text-[11px]">
+                      <button
+                        type="button"
+                        className="font-medium hover:underline text-left"
+                        title={`Rodar novamente: ${s.name}`}
+                        onClick={() => {
+                          const p = s.params || ({} as any);
+                          if (p.niches?.length) setNiche(p.niches.join(", "));
+                          if (p.cities?.length) { setCity(p.cities[0]); setMultiCities(p.cities.slice(1)); }
+                          if (p.state) setState(p.state);
+                          if (typeof p.radiusKm === "number") setRadiusKm(p.radiusKm);
+                          if (typeof p.expand === "boolean") setExpand(p.expand);
+                          if (p.cnaes) setSelectedCnaes(p.cnaes);
+                          toast.success(`Pesquisa "${s.name}" carregada. Clique em Buscar.`);
+                        }}
+                      >
+                        {s.name}
+                      </button>
+                      {s.lastRunAt && <span className="text-muted-foreground">? {new Date(s.lastRunAt).toLocaleDateString("pt-BR")}</span>}
+                      <button
+                        type="button"
+                        className="text-muted-foreground hover:text-destructive ml-1"
+                        onClick={() => { deleteSavedSearch(s.id); setSavedSearches(listSavedSearches(app.tenantId || "default")); }}
+                        title="Excluir"
+                      >?</button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {compareMode && compareKeys.size >= 2 && (
               <div className="rounded-xl border bg-card p-3 text-xs space-y-2 overflow-x-auto">
@@ -3044,6 +3104,9 @@ export function DiscoveryPage() {
                     "com_telefone",
                     "analisadas",
                     "melhor_qualidade",
+                    "sem_site",
+                    "sem_whatsapp",
+                    "bem_avaliados",
                   ] as const
                 ).map((f) => (
                   <button
@@ -3072,7 +3135,15 @@ export function DiscoveryPage() {
                                 ? "Com telefone"
                                 : f === "analisadas"
                                   ? "Analisadas"
-                                  : "Melhor qualidade"}
+                                  : f === "melhor_qualidade"
+                                    ? "Melhor qualidade"
+                                    : f === "sem_site"
+                                      ? "Sem site (oportunidade)"
+                                      : f === "sem_whatsapp"
+                                        ? "Sem WhatsApp"
+                                        : f === "bem_avaliados"
+                                          ? "Bem avaliados (4.2+)"
+                                          : f}
                   </button>
                 ))}
               </div>

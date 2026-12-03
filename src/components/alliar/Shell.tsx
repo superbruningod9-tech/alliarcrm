@@ -32,10 +32,14 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  Bell,
+  CreditCard,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { NotificationBell } from "@/components/alliar/NotificationBell";
 import { Button } from "@/components/ui/button";
 import {
   CommandDialog,
@@ -114,6 +118,14 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: "/integracoes", label: "Integrações", icon: Plug },
     ],
   },
+  {
+    title: "Notificações & Extensões",
+    items: [
+      { to: "/notificacoes", label: "Notificações", icon: Bell },
+      { to: "/extensoes", label: "Extensões de API", icon: Zap },
+      { to: "/planos", label: "Planos & Preços", icon: CreditCard },
+    ],
+  },
 ];
 
 export const FOOTER_NAV: NavItem[] = [
@@ -162,6 +174,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const isNavigating = useRouterState({ select: (s) => s.isLoading });
 
   useEffect(() => {
     const targets = ['/dashboard', '/pipeline', '/inbox', '/contatos'] as const;
@@ -633,6 +646,9 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           </Link>
 
+          {/* NOTIFICAÇÕES */}
+          <NotificationBell className="mr-2" />
+
           {/* BOTÃO SAIR */}
           <Button
             variant="ghost"
@@ -650,6 +666,17 @@ export function Shell({ children }: { children: ReactNode }) {
             <LogOut className="size-4" />
           </Button>
         </header>
+
+        {/* Barra de progresso de navegação */}
+        <div className="h-0.5 w-full bg-transparent overflow-hidden" aria-hidden="true">
+          <motion.div
+            className="h-full bg-gradient-to-r from-primary/40 via-primary to-primary/40 shadow-[0_0_10px_hsl(var(--primary)/0.35)]"
+            initial={false}
+            animate={isNavigating ? { x: ["-120%", "220%"], opacity: 1 } : { x: "220%", opacity: 0 }}
+            transition={isNavigating ? { x: { duration: 1.1, ease: "easeInOut", repeat: Infinity }, opacity: { duration: 0.12 } } : { duration: 0.18 }}
+            style={{ width: "35%" }}
+          />
+        </div>
 
         {/* CONTEÚDO DA PÁGINA (100% RESPONSIVO, SEM APERTO) */}
         <main className="flex-1 p-3 sm:p-5 md:p-6 lg:p-8 max-w-7xl w-full mx-auto min-w-0 overflow-x-hidden">
@@ -678,13 +705,14 @@ export function Shell({ children }: { children: ReactNode }) {
               </div>
             )
           ) : (
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
                 key={path}
-                initial={{ opacity: 0, y: 10, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, y: 12, filter: "blur(6px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={{ opacity: 0, y: -8, filter: "blur(4px)" }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                style={{ willChange: "transform, opacity, filter" }}
               >
                 {children}
               </motion.div>

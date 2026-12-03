@@ -30,9 +30,10 @@ export const getRouter = () => {
     context: { queryClient },
     scrollRestoration: true,
     defaultPreload: 'intent',
+    defaultPreloadDelay: 30,
     defaultPreloadStaleTime: 30_000,
-    defaultPendingMs: 120,
-    defaultPendingMinMs: 200,
+    defaultPendingMs: 80,
+    defaultPendingMinMs: 120,
     defaultPendingComponent: Pending,
   });
 

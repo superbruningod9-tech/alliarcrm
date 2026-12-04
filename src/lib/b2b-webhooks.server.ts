@@ -1,4 +1,5 @@
 import type { B2BContext } from "./b2b.server";
+import { logSecurityAudit } from "@/lib/security/audit.server";
 
 function isMissingTableError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
@@ -57,6 +58,7 @@ export async function createB2BWebhook(
     if (isMissingTableError(error)) throw Error("Webhooks indisponíveis: aplique a migration 20261130_b2b_webhooks.sql.");
     throw error;
   }
+  void logSecurityAudit({ tenantId, actorUserId: context.userId, route: "/b2b/webhooks", action: "b2b_webhook_create", outcome: "ok", meta: { webhookId: data.id, events: input.events?.length ?? 0 } });
   return { id: data.id, secret, createdAt: data.created_at };
 }
 
@@ -70,6 +72,7 @@ export async function deleteB2BWebhook(context: B2BContext, tenantId: string, we
     if (isMissingTableError(error)) return { deleted: false };
     throw error;
   }
+  void logSecurityAudit({ tenantId, actorUserId: context.userId, route: "/b2b/webhooks", action: "b2b_webhook_delete", outcome: "ok", meta: { webhookId } });
   return { deleted: true };
 }
 

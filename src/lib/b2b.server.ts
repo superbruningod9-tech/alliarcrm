@@ -164,10 +164,12 @@ export async function connectB2B(
       }
       throw error;
     }
+    void (await import('@/lib/security/audit.server')).logSecurityAudit({ tenantId, actorUserId: context.userId, route: '/b2b/credentials', action: 'b2b_connect', outcome: 'ok', meta: { provider: 'apollo', scope } });
     return { connected: true, scope };
   }
   const { error } = await supabaseAdmin.from('b2b_connections').upsert({ user_id: context.userId, tenant_id: tenantId, provider: 'apollo', key_ciphertext: encryptB2B(apiKey), connected_at: new Date().toISOString() });
   if (error) throw error;
+  void (await import('@/lib/security/audit.server')).logSecurityAudit({ tenantId, actorUserId: context.userId, route: '/b2b/credentials', action: 'b2b_connect', outcome: 'ok', meta: { provider: 'apollo', scope } });
   return { connected: true, scope };
 }
 export async function disconnectB2B(context: B2BContext, tenantId: string, scope: B2BCredentialScope = 'individual') {
@@ -180,10 +182,12 @@ export async function disconnectB2B(context: B2BContext, tenantId: string, scope
       if (isMissingTableError(error)) return { connected: false, scope };
       throw error;
     }
+    void (await import('@/lib/security/audit.server')).logSecurityAudit({ tenantId, actorUserId: context.userId, route: '/b2b/credentials', action: 'b2b_disconnect', outcome: 'ok', meta: { provider: 'apollo', scope } });
     return { connected: false, scope };
   }
   const { error } = await supabaseAdmin.from('b2b_connections').delete().eq('user_id', context.userId).eq('tenant_id', tenantId).eq('provider', 'apollo');
   if (error) throw error;
+  void (await import('@/lib/security/audit.server')).logSecurityAudit({ tenantId, actorUserId: context.userId, route: '/b2b/credentials', action: 'b2b_disconnect', outcome: 'ok', meta: { provider: 'apollo', scope } });
   return { connected: false, scope };
 }
 export const REUSE_WINDOW_MS = 5 * 60 * 1000;

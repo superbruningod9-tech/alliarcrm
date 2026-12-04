@@ -23,12 +23,21 @@ export const STALE_JOB_TIMEOUT_MS = 15 * 60 * 1000;
 export const STALE_JOB_ERROR =
   'Processamento interrompido antes da conclusão (timeout ou reinício do servidor). Reexecute a consulta.';
 
-export type B2BContext = { supabase: SupabaseClient<Database>; userId: string };
+export type B2BContext = { supabase: SupabaseClient<Database>; userId: string; tenantId?: string; viaApiKey?: boolean };
 export const tenantInput = z.object({ tenantId: z.string().uuid() });
 export const enrichInput = tenantInput.extend({ domains: z.array(z.string().max(300).transform(normalizeDomain)).min(1).max(10), provider: z.literal('apollo').default('apollo'), force: z.boolean().default(false) });
 export const jobsInput = tenantInput.extend({ page: z.number().int().min(1).max(10000).default(1), size: z.number().int().min(1).max(100).default(10) });
 export const jobActionInput = tenantInput.extend({ jobId: z.string().uuid() });
 export async function authorizeB2B(context: B2BContext, tenantId: string) {
+  if (context.viaApiKey) {
+    if (context.tenantId && context.tenantId !== tenantId) throw Error('Unauthorized');
+    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const sb = supabaseAdmin as any;
+    const { data, error } = await sb.from('user_roles').select('role').eq('user_id', context.userId).eq('tenant_id', tenantId).maybeSingle();
+    if (error) throw error;
+    if (!canManageB2B(data?.role)) throw Error('Somente administradores desta empresa podem gerenciar B2B.');
+    return;
+  }
   const { data, error } = await context.supabase.from('user_roles').select('role').eq('user_id', context.userId).eq('tenant_id', tenantId).maybeSingle();
   if (error) throw error;
   if (!canManageB2B(data?.role)) throw Error('Somente administradores desta empresa podem gerenciar B2B.');

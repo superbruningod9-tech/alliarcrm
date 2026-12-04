@@ -3,7 +3,7 @@ export * from "./phone";
 export * from "./quadtree";
 export * from "./synonyms";
 export * from "./merge";
-export * from "./deduplication";
+export { generateKeys, mergeLeads, normalizeCnpj, extractDomain, normalizePhone, normalizeName, dedupeLeads as dedupeLeadsDedup } from "./deduplication";
 export * from "./triggers";
 export * from "./scoring";
 export * from "./osm";

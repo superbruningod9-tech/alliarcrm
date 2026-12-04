@@ -17,6 +17,8 @@ export interface SavedSearch {
     cnaes?: string[];
   };
   shared: boolean;
+  lastRunAt?: string;
+  lastResultCount?: number;
 }
 
 const KEY = "alliar:saved-searches";

@@ -1260,6 +1260,226 @@ export type Database = {
         ]
       }
     }
+    notifications: {
+      Row: {
+        id: string
+        tenant_id: string
+        user_id: string
+        type: string
+        priority: string
+        title: string
+        message: string
+        read: boolean
+        read_at: string | null
+        source: string | null
+        source_id: string | null
+        url: string | null
+        actions: Json
+        metadata: Json
+        created_at: string
+      }
+      Insert: {
+        id?: string
+        tenant_id: string
+        user_id: string
+        type: string
+        priority: string
+        title: string
+        message: string
+        read?: boolean
+        read_at?: string | null
+        source?: string | null
+        source_id?: string | null
+        url?: string | null
+        actions?: Json
+        metadata?: Json
+        created_at?: string
+      }
+      Update: {
+        id?: string
+        tenant_id?: string
+        user_id?: string
+        type?: string
+        priority?: string
+        title?: string
+        message?: string
+        read?: boolean
+        read_at?: string | null
+        source?: string | null
+        source_id?: string | null
+        url?: string | null
+        actions?: Json
+        metadata?: Json
+        created_at?: string
+      }
+      Relationships: [
+        {
+          foreignKeyName: "notifications_tenant_id_fkey"
+          columns: ["tenant_id"]
+          isOneToOne: false
+          referencedRelation: "tenants"
+          referencedColumns: ["id"]
+        },
+        {
+          foreignKeyName: "notifications_user_id_fkey"
+          columns: ["user_id"]
+          isOneToOne: false
+          referencedRelation: "auth.users"
+          referencedColumns: ["id"]
+        },
+      ]
+    }
+    notification_preferences: {
+      Row: {
+        id: string
+        tenant_id: string
+        user_id: string
+        email_enabled: boolean
+        whatsapp_enabled: boolean
+        web_push_enabled: boolean
+        in_app_enabled: boolean
+        email_types: string[]
+        whatsapp_types: string[]
+        web_push_types: string[]
+        in_app_types: string[]
+        email_min_priority: string
+        whatsapp_min_priority: string
+        web_push_min_priority: string
+        in_app_min_priority: string
+        dnd_enabled: boolean
+        dnd_start_time: string
+        dnd_end_time: string
+        daily_digest_enabled: boolean
+        daily_digest_time: string
+        created_at: string
+        updated_at: string
+      }
+      Insert: {
+        id?: string
+        tenant_id: string
+        user_id: string
+        email_enabled?: boolean
+        whatsapp_enabled?: boolean
+        web_push_enabled?: boolean
+        in_app_enabled?: boolean
+        email_types?: string[]
+        whatsapp_types?: string[]
+        web_push_types?: string[]
+        in_app_types?: string[]
+        email_min_priority?: string
+        whatsapp_min_priority?: string
+        web_push_min_priority?: string
+        in_app_min_priority?: string
+        dnd_enabled?: boolean
+        dnd_start_time?: string
+        dnd_end_time?: string
+        daily_digest_enabled?: boolean
+        daily_digest_time?: string
+        created_at?: string
+        updated_at?: string
+      }
+      Update: {
+        id?: string
+        tenant_id?: string
+        user_id?: string
+        email_enabled?: boolean
+        whatsapp_enabled?: boolean
+        web_push_enabled?: boolean
+        in_app_enabled?: boolean
+        email_types?: string[]
+        whatsapp_types?: string[]
+        web_push_types?: string[]
+        in_app_types?: string[]
+        email_min_priority?: string
+        whatsapp_min_priority?: string
+        web_push_min_priority?: string
+        in_app_min_priority?: string
+        dnd_enabled?: boolean
+        dnd_start_time?: string
+        dnd_end_time?: string
+        daily_digest_enabled?: boolean
+        daily_digest_time?: string
+        created_at?: string
+        updated_at?: string
+      }
+      Relationships: [
+        {
+          foreignKeyName: "notification_preferences_tenant_id_fkey"
+          columns: ["tenant_id"]
+          isOneToOne: false
+          referencedRelation: "tenants"
+          referencedColumns: ["id"]
+        },
+        {
+          foreignKeyName: "notification_preferences_user_id_fkey"
+          columns: ["user_id"]
+          isOneToOne: false
+          referencedRelation: "auth.users"
+          referencedColumns: ["id"]
+        },
+      ]
+    }
+    notification_delivery_logs: {
+      Row: {
+        id: string
+        tenant_id: string
+        user_id: string
+        notification_id: string | null
+        channel: string
+        status: string
+        provider: string | null
+        provider_message_id: string | null
+        error_message: string | null
+        sent_at: string
+      }
+      Insert: {
+        id?: string
+        tenant_id: string
+        user_id: string
+        notification_id?: string | null
+        channel: string
+        status: string
+        provider?: string | null
+        provider_message_id?: string | null
+        error_message?: string | null
+        sent_at?: string
+      }
+      Update: {
+        id?: string
+        tenant_id?: string
+        user_id?: string
+        notification_id?: string | null
+        channel?: string
+        status?: string
+        provider?: string | null
+        provider_message_id?: string | null
+        error_message?: string | null
+        sent_at?: string
+      }
+      Relationships: [
+        {
+          foreignKeyName: "notification_delivery_logs_tenant_id_fkey"
+          columns: ["tenant_id"]
+          isOneToOne: false
+          referencedRelation: "tenants"
+          referencedColumns: ["id"]
+        },
+        {
+          foreignKeyName: "notification_delivery_logs_user_id_fkey"
+          columns: ["user_id"]
+          isOneToOne: false
+          referencedRelation: "auth.users"
+          referencedColumns: ["id"]
+        },
+        {
+          foreignKeyName: "notification_delivery_logs_notification_id_fkey"
+          columns: ["notification_id"]
+          isOneToOne: false
+          referencedRelation: "notifications"
+          referencedColumns: ["id"]
+        },
+      ]
+    }
     Views: {
       [_ in never]: never
     }

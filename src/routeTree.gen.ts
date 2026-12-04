@@ -22,22 +22,28 @@ import { Route as AuthenticatedContatosRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedDescobertaRouteImport } from './routes/_authenticated/descoberta'
 import { Route as AuthenticatedDialerRouteImport } from './routes/_authenticated/dialer'
+import { Route as AuthenticatedEmailMarketingRouteImport } from './routes/_authenticated/email-marketing'
 import { Route as AuthenticatedEquipeRouteImport } from './routes/_authenticated/equipe'
 import { Route as AuthenticatedFormsRouteImport } from './routes/_authenticated/forms'
+import { Route as AuthenticatedFormulariosInteligentesRouteImport } from './routes/_authenticated/formularios-inteligentes'
 import { Route as AuthenticatedInboxRouteImport } from './routes/_authenticated/inbox'
 import { Route as AuthenticatedIndicacoesRouteImport } from './routes/_authenticated/indicacoes'
 import { Route as AuthenticatedIntegracoesRouteImport } from './routes/_authenticated/integracoes'
+import { Route as AuthenticatedLandingPagesRouteImport } from './routes/_authenticated/landing-pages'
 import { Route as AuthenticatedMercadoRouteImport } from './routes/_authenticated/mercado'
 import { Route as AuthenticatedMetricsRouteImport } from './routes/_authenticated/metrics'
+import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
 import { Route as AuthenticatedPerfilRouteImport } from './routes/_authenticated/perfil'
 import { Route as AuthenticatedPipelineRouteImport } from './routes/_authenticated/pipeline'
+import { Route as AuthenticatedPlanosRouteImport } from './routes/_authenticated/planos'
+import { Route as AuthenticatedPopupsRouteImport } from './routes/_authenticated/popups'
 import { Route as AuthenticatedPortalRouteImport } from './routes/_authenticated/portal'
 import { Route as AuthenticatedPropostasRouteImport } from './routes/_authenticated/propostas'
 import { Route as AuthenticatedProspeccaoRouteImport } from './routes/_authenticated/prospeccao'
 import { Route as AuthenticatedSaudeRouteImport } from './routes/_authenticated/saude'
 import { Route as AuthenticatedTreinoRouteImport } from './routes/_authenticated/treino'
+import { Route as AuthenticatedWebPushRouteImport } from './routes/_authenticated/web-push'
 import { Route as AuthenticatedWhatsappRouteImport } from './routes/_authenticated/whatsapp'
-import { Route as AuthenticatedWorkflowsRouteImport } from './routes/_authenticated/workflows'
 import { Route as VendedorIdRouteImport } from './routes/vendedor.$id'
 import { Route as AuthenticatedAdminDashboardRouteImport } from './routes/_authenticated/admin/dashboard'
 import { Route as ApiB2bEnrichRouteImport } from './routes/api/b2b/enrich'
@@ -52,6 +58,8 @@ import { Route as ApiOauthGoogleReturnRouteImport } from './routes/api/oauth/goo
 import { Route as ApiPublicB2bEnrichRouteImport } from './routes/api/public/b2b/enrich'
 import { Route as ApiPublicB2bJobsRouteImport } from './routes/api/public/b2b/jobs'
 import { Route as ApiPublicB2bMetricsRouteImport } from './routes/api/public/b2b/metrics'
+import { Route as ApiPublicLeadsIngestRouteImport } from './routes/api/public/leads/ingest'
+import { Route as ApiPublicSecurityCspReportRouteImport } from './routes/api/public/security/csp-report'
 import { Route as ApiPublicWebhooksMetaAdsRouteImport } from './routes/api/public/webhooks/meta-ads'
 import { Route as ApiPublicWebhooksMetaMessagesRouteImport } from './routes/api/public/webhooks/meta-messages'
 import { Route as ApiPublicWebhooksPaymentRouteImport } from './routes/api/public/webhooks/payment'
@@ -122,6 +130,12 @@ const AuthenticatedDialerRoute = AuthenticatedDialerRouteImport.update({
   path: '/dialer',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedEmailMarketingRoute =
+  AuthenticatedEmailMarketingRouteImport.update({
+    id: '/email-marketing',
+    path: '/email-marketing',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedEquipeRoute = AuthenticatedEquipeRouteImport.update({
   id: '/equipe',
   path: '/equipe',
@@ -132,6 +146,12 @@ const AuthenticatedFormsRoute = AuthenticatedFormsRouteImport.update({
   path: '/forms',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedFormulariosInteligentesRoute =
+  AuthenticatedFormulariosInteligentesRouteImport.update({
+    id: '/formularios-inteligentes',
+    path: '/formularios-inteligentes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedInboxRoute = AuthenticatedInboxRouteImport.update({
   id: '/inbox',
   path: '/inbox',
@@ -148,6 +168,12 @@ const AuthenticatedIntegracoesRoute =
     path: '/integracoes',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedLandingPagesRoute =
+  AuthenticatedLandingPagesRouteImport.update({
+    id: '/landing-pages',
+    path: '/landing-pages',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedMercadoRoute = AuthenticatedMercadoRouteImport.update({
   id: '/mercado',
   path: '/mercado',
@@ -158,6 +184,12 @@ const AuthenticatedMetricsRoute = AuthenticatedMetricsRouteImport.update({
   path: '/metrics',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNotificacoesRoute =
+  AuthenticatedNotificacoesRouteImport.update({
+    id: '/notificacoes',
+    path: '/notificacoes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPerfilRoute = AuthenticatedPerfilRouteImport.update({
   id: '/perfil',
   path: '/perfil',
@@ -166,6 +198,16 @@ const AuthenticatedPerfilRoute = AuthenticatedPerfilRouteImport.update({
 const AuthenticatedPipelineRoute = AuthenticatedPipelineRouteImport.update({
   id: '/pipeline',
   path: '/pipeline',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPlanosRoute = AuthenticatedPlanosRouteImport.update({
+  id: '/planos',
+  path: '/planos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPopupsRoute = AuthenticatedPopupsRouteImport.update({
+  id: '/popups',
+  path: '/popups',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPortalRoute = AuthenticatedPortalRouteImport.update({
@@ -193,14 +235,14 @@ const AuthenticatedTreinoRoute = AuthenticatedTreinoRouteImport.update({
   path: '/treino',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedWebPushRoute = AuthenticatedWebPushRouteImport.update({
+  id: '/web-push',
+  path: '/web-push',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedWhatsappRoute = AuthenticatedWhatsappRouteImport.update({
   id: '/whatsapp',
   path: '/whatsapp',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedWorkflowsRoute = AuthenticatedWorkflowsRouteImport.update({
-  id: '/workflows',
-  path: '/workflows',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const VendedorIdRoute = VendedorIdRouteImport.update({
@@ -275,6 +317,17 @@ const ApiPublicB2bMetricsRoute = ApiPublicB2bMetricsRouteImport.update({
   path: '/api/public/b2b/metrics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicLeadsIngestRoute = ApiPublicLeadsIngestRouteImport.update({
+  id: '/api/public/leads/ingest',
+  path: '/api/public/leads/ingest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicSecurityCspReportRoute =
+  ApiPublicSecurityCspReportRouteImport.update({
+    id: '/api/public/security/csp-report',
+    path: '/api/public/security/csp-report',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWebhooksMetaAdsRoute =
   ApiPublicWebhooksMetaAdsRouteImport.update({
     id: '/api/public/webhooks/meta-ads',
@@ -313,22 +366,28 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/descoberta': typeof AuthenticatedDescobertaRoute
   '/dialer': typeof AuthenticatedDialerRoute
+  '/email-marketing': typeof AuthenticatedEmailMarketingRoute
   '/equipe': typeof AuthenticatedEquipeRoute
   '/forms': typeof AuthenticatedFormsRoute
+  '/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
   '/inbox': typeof AuthenticatedInboxRoute
   '/indicacoes': typeof AuthenticatedIndicacoesRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
+  '/landing-pages': typeof AuthenticatedLandingPagesRoute
   '/mercado': typeof AuthenticatedMercadoRoute
   '/metrics': typeof AuthenticatedMetricsRoute
+  '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/perfil': typeof AuthenticatedPerfilRoute
   '/pipeline': typeof AuthenticatedPipelineRoute
+  '/planos': typeof AuthenticatedPlanosRoute
+  '/popups': typeof AuthenticatedPopupsRoute
   '/portal': typeof AuthenticatedPortalRoute
   '/propostas': typeof AuthenticatedPropostasRoute
   '/prospeccao': typeof AuthenticatedProspeccaoRoute
   '/saude': typeof AuthenticatedSaudeRoute
   '/treino': typeof AuthenticatedTreinoRoute
+  '/web-push': typeof AuthenticatedWebPushRoute
   '/whatsapp': typeof AuthenticatedWhatsappRoute
-  '/workflows': typeof AuthenticatedWorkflowsRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -343,6 +402,8 @@ export interface FileRoutesByFullPath {
   '/api/public/b2b/enrich': typeof ApiPublicB2bEnrichRoute
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
+  '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
+  '/api/public/security/csp-report': typeof ApiPublicSecurityCspReportRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -361,22 +422,28 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/descoberta': typeof AuthenticatedDescobertaRoute
   '/dialer': typeof AuthenticatedDialerRoute
+  '/email-marketing': typeof AuthenticatedEmailMarketingRoute
   '/equipe': typeof AuthenticatedEquipeRoute
   '/forms': typeof AuthenticatedFormsRoute
+  '/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
   '/inbox': typeof AuthenticatedInboxRoute
   '/indicacoes': typeof AuthenticatedIndicacoesRoute
   '/integracoes': typeof AuthenticatedIntegracoesRoute
+  '/landing-pages': typeof AuthenticatedLandingPagesRoute
   '/mercado': typeof AuthenticatedMercadoRoute
   '/metrics': typeof AuthenticatedMetricsRoute
+  '/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/perfil': typeof AuthenticatedPerfilRoute
   '/pipeline': typeof AuthenticatedPipelineRoute
+  '/planos': typeof AuthenticatedPlanosRoute
+  '/popups': typeof AuthenticatedPopupsRoute
   '/portal': typeof AuthenticatedPortalRoute
   '/propostas': typeof AuthenticatedPropostasRoute
   '/prospeccao': typeof AuthenticatedProspeccaoRoute
   '/saude': typeof AuthenticatedSaudeRoute
   '/treino': typeof AuthenticatedTreinoRoute
+  '/web-push': typeof AuthenticatedWebPushRoute
   '/whatsapp': typeof AuthenticatedWhatsappRoute
-  '/workflows': typeof AuthenticatedWorkflowsRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -391,6 +458,8 @@ export interface FileRoutesByTo {
   '/api/public/b2b/enrich': typeof ApiPublicB2bEnrichRoute
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
+  '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
+  '/api/public/security/csp-report': typeof ApiPublicSecurityCspReportRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -411,22 +480,28 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/descoberta': typeof AuthenticatedDescobertaRoute
   '/_authenticated/dialer': typeof AuthenticatedDialerRoute
+  '/_authenticated/email-marketing': typeof AuthenticatedEmailMarketingRoute
   '/_authenticated/equipe': typeof AuthenticatedEquipeRoute
   '/_authenticated/forms': typeof AuthenticatedFormsRoute
+  '/_authenticated/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
   '/_authenticated/inbox': typeof AuthenticatedInboxRoute
   '/_authenticated/indicacoes': typeof AuthenticatedIndicacoesRoute
   '/_authenticated/integracoes': typeof AuthenticatedIntegracoesRoute
+  '/_authenticated/landing-pages': typeof AuthenticatedLandingPagesRoute
   '/_authenticated/mercado': typeof AuthenticatedMercadoRoute
   '/_authenticated/metrics': typeof AuthenticatedMetricsRoute
+  '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
   '/_authenticated/perfil': typeof AuthenticatedPerfilRoute
   '/_authenticated/pipeline': typeof AuthenticatedPipelineRoute
+  '/_authenticated/planos': typeof AuthenticatedPlanosRoute
+  '/_authenticated/popups': typeof AuthenticatedPopupsRoute
   '/_authenticated/portal': typeof AuthenticatedPortalRoute
   '/_authenticated/propostas': typeof AuthenticatedPropostasRoute
   '/_authenticated/prospeccao': typeof AuthenticatedProspeccaoRoute
   '/_authenticated/saude': typeof AuthenticatedSaudeRoute
   '/_authenticated/treino': typeof AuthenticatedTreinoRoute
+  '/_authenticated/web-push': typeof AuthenticatedWebPushRoute
   '/_authenticated/whatsapp': typeof AuthenticatedWhatsappRoute
-  '/_authenticated/workflows': typeof AuthenticatedWorkflowsRoute
   '/vendedor/$id': typeof VendedorIdRoute
   '/_authenticated/admin/dashboard': typeof AuthenticatedAdminDashboardRoute
   '/api/b2b/enrich': typeof ApiB2bEnrichRoute
@@ -441,6 +516,8 @@ export interface FileRoutesById {
   '/api/public/b2b/enrich': typeof ApiPublicB2bEnrichRoute
   '/api/public/b2b/jobs': typeof ApiPublicB2bJobsRoute
   '/api/public/b2b/metrics': typeof ApiPublicB2bMetricsRoute
+  '/api/public/leads/ingest': typeof ApiPublicLeadsIngestRoute
+  '/api/public/security/csp-report': typeof ApiPublicSecurityCspReportRoute
   '/api/public/webhooks/meta-ads': typeof ApiPublicWebhooksMetaAdsRoute
   '/api/public/webhooks/meta-messages': typeof ApiPublicWebhooksMetaMessagesRoute
   '/api/public/webhooks/payment': typeof ApiPublicWebhooksPaymentRoute
@@ -461,22 +538,28 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/descoberta'
     | '/dialer'
+    | '/email-marketing'
     | '/equipe'
     | '/forms'
+    | '/formularios-inteligentes'
     | '/inbox'
     | '/indicacoes'
     | '/integracoes'
+    | '/landing-pages'
     | '/mercado'
     | '/metrics'
+    | '/notificacoes'
     | '/perfil'
     | '/pipeline'
+    | '/planos'
+    | '/popups'
     | '/portal'
     | '/propostas'
     | '/prospeccao'
     | '/saude'
     | '/treino'
+    | '/web-push'
     | '/whatsapp'
-    | '/workflows'
     | '/vendedor/$id'
     | '/admin/dashboard'
     | '/api/b2b/enrich'
@@ -491,6 +574,8 @@ export interface FileRouteTypes {
     | '/api/public/b2b/enrich'
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
+    | '/api/public/leads/ingest'
+    | '/api/public/security/csp-report'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -509,22 +594,28 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/descoberta'
     | '/dialer'
+    | '/email-marketing'
     | '/equipe'
     | '/forms'
+    | '/formularios-inteligentes'
     | '/inbox'
     | '/indicacoes'
     | '/integracoes'
+    | '/landing-pages'
     | '/mercado'
     | '/metrics'
+    | '/notificacoes'
     | '/perfil'
     | '/pipeline'
+    | '/planos'
+    | '/popups'
     | '/portal'
     | '/propostas'
     | '/prospeccao'
     | '/saude'
     | '/treino'
+    | '/web-push'
     | '/whatsapp'
-    | '/workflows'
     | '/vendedor/$id'
     | '/admin/dashboard'
     | '/api/b2b/enrich'
@@ -539,6 +630,8 @@ export interface FileRouteTypes {
     | '/api/public/b2b/enrich'
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
+    | '/api/public/leads/ingest'
+    | '/api/public/security/csp-report'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -558,22 +651,28 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard'
     | '/_authenticated/descoberta'
     | '/_authenticated/dialer'
+    | '/_authenticated/email-marketing'
     | '/_authenticated/equipe'
     | '/_authenticated/forms'
+    | '/_authenticated/formularios-inteligentes'
     | '/_authenticated/inbox'
     | '/_authenticated/indicacoes'
     | '/_authenticated/integracoes'
+    | '/_authenticated/landing-pages'
     | '/_authenticated/mercado'
     | '/_authenticated/metrics'
+    | '/_authenticated/notificacoes'
     | '/_authenticated/perfil'
     | '/_authenticated/pipeline'
+    | '/_authenticated/planos'
+    | '/_authenticated/popups'
     | '/_authenticated/portal'
     | '/_authenticated/propostas'
     | '/_authenticated/prospeccao'
     | '/_authenticated/saude'
     | '/_authenticated/treino'
+    | '/_authenticated/web-push'
     | '/_authenticated/whatsapp'
-    | '/_authenticated/workflows'
     | '/vendedor/$id'
     | '/_authenticated/admin/dashboard'
     | '/api/b2b/enrich'
@@ -588,6 +687,8 @@ export interface FileRouteTypes {
     | '/api/public/b2b/enrich'
     | '/api/public/b2b/jobs'
     | '/api/public/b2b/metrics'
+    | '/api/public/leads/ingest'
+    | '/api/public/security/csp-report'
     | '/api/public/webhooks/meta-ads'
     | '/api/public/webhooks/meta-messages'
     | '/api/public/webhooks/payment'
@@ -615,6 +716,8 @@ export interface RootRouteChildren {
   ApiPublicB2bEnrichRoute: typeof ApiPublicB2bEnrichRoute
   ApiPublicB2bJobsRoute: typeof ApiPublicB2bJobsRoute
   ApiPublicB2bMetricsRoute: typeof ApiPublicB2bMetricsRoute
+  ApiPublicLeadsIngestRoute: typeof ApiPublicLeadsIngestRoute
+  ApiPublicSecurityCspReportRoute: typeof ApiPublicSecurityCspReportRoute
   ApiPublicWebhooksMetaAdsRoute: typeof ApiPublicWebhooksMetaAdsRoute
   ApiPublicWebhooksMetaMessagesRoute: typeof ApiPublicWebhooksMetaMessagesRoute
   ApiPublicWebhooksPaymentRoute: typeof ApiPublicWebhooksPaymentRoute
@@ -714,6 +817,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDialerRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/email-marketing': {
+      id: '/_authenticated/email-marketing'
+      path: '/email-marketing'
+      fullPath: '/email-marketing'
+      preLoaderRoute: typeof AuthenticatedEmailMarketingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/equipe': {
       id: '/_authenticated/equipe'
       path: '/equipe'
@@ -726,6 +836,13 @@ declare module '@tanstack/react-router' {
       path: '/forms'
       fullPath: '/forms'
       preLoaderRoute: typeof AuthenticatedFormsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/formularios-inteligentes': {
+      id: '/_authenticated/formularios-inteligentes'
+      path: '/formularios-inteligentes'
+      fullPath: '/formularios-inteligentes'
+      preLoaderRoute: typeof AuthenticatedFormulariosInteligentesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/inbox': {
@@ -749,6 +866,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIntegracoesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/landing-pages': {
+      id: '/_authenticated/landing-pages'
+      path: '/landing-pages'
+      fullPath: '/landing-pages'
+      preLoaderRoute: typeof AuthenticatedLandingPagesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/mercado': {
       id: '/_authenticated/mercado'
       path: '/mercado'
@@ -763,6 +887,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMetricsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/notificacoes': {
+      id: '/_authenticated/notificacoes'
+      path: '/notificacoes'
+      fullPath: '/notificacoes'
+      preLoaderRoute: typeof AuthenticatedNotificacoesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/perfil': {
       id: '/_authenticated/perfil'
       path: '/perfil'
@@ -775,6 +906,20 @@ declare module '@tanstack/react-router' {
       path: '/pipeline'
       fullPath: '/pipeline'
       preLoaderRoute: typeof AuthenticatedPipelineRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/planos': {
+      id: '/_authenticated/planos'
+      path: '/planos'
+      fullPath: '/planos'
+      preLoaderRoute: typeof AuthenticatedPlanosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/popups': {
+      id: '/_authenticated/popups'
+      path: '/popups'
+      fullPath: '/popups'
+      preLoaderRoute: typeof AuthenticatedPopupsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/portal': {
@@ -812,18 +957,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTreinoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/web-push': {
+      id: '/_authenticated/web-push'
+      path: '/web-push'
+      fullPath: '/web-push'
+      preLoaderRoute: typeof AuthenticatedWebPushRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/whatsapp': {
       id: '/_authenticated/whatsapp'
       path: '/whatsapp'
       fullPath: '/whatsapp'
       preLoaderRoute: typeof AuthenticatedWhatsappRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/workflows': {
-      id: '/_authenticated/workflows'
-      path: '/workflows'
-      fullPath: '/workflows'
-      preLoaderRoute: typeof AuthenticatedWorkflowsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/vendedor/$id': {
@@ -924,6 +1069,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicB2bMetricsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/leads/ingest': {
+      id: '/api/public/leads/ingest'
+      path: '/api/public/leads/ingest'
+      fullPath: '/api/public/leads/ingest'
+      preLoaderRoute: typeof ApiPublicLeadsIngestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/security/csp-report': {
+      id: '/api/public/security/csp-report'
+      path: '/api/public/security/csp-report'
+      fullPath: '/api/public/security/csp-report'
+      preLoaderRoute: typeof ApiPublicSecurityCspReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/meta-ads': {
       id: '/api/public/webhooks/meta-ads'
       path: '/api/public/webhooks/meta-ads'
@@ -962,22 +1121,28 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDescobertaRoute: typeof AuthenticatedDescobertaRoute
   AuthenticatedDialerRoute: typeof AuthenticatedDialerRoute
+  AuthenticatedEmailMarketingRoute: typeof AuthenticatedEmailMarketingRoute
   AuthenticatedEquipeRoute: typeof AuthenticatedEquipeRoute
   AuthenticatedFormsRoute: typeof AuthenticatedFormsRoute
+  AuthenticatedFormulariosInteligentesRoute: typeof AuthenticatedFormulariosInteligentesRoute
   AuthenticatedInboxRoute: typeof AuthenticatedInboxRoute
   AuthenticatedIndicacoesRoute: typeof AuthenticatedIndicacoesRoute
   AuthenticatedIntegracoesRoute: typeof AuthenticatedIntegracoesRoute
+  AuthenticatedLandingPagesRoute: typeof AuthenticatedLandingPagesRoute
   AuthenticatedMercadoRoute: typeof AuthenticatedMercadoRoute
   AuthenticatedMetricsRoute: typeof AuthenticatedMetricsRoute
+  AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
   AuthenticatedPerfilRoute: typeof AuthenticatedPerfilRoute
   AuthenticatedPipelineRoute: typeof AuthenticatedPipelineRoute
+  AuthenticatedPlanosRoute: typeof AuthenticatedPlanosRoute
+  AuthenticatedPopupsRoute: typeof AuthenticatedPopupsRoute
   AuthenticatedPortalRoute: typeof AuthenticatedPortalRoute
   AuthenticatedPropostasRoute: typeof AuthenticatedPropostasRoute
   AuthenticatedProspeccaoRoute: typeof AuthenticatedProspeccaoRoute
   AuthenticatedSaudeRoute: typeof AuthenticatedSaudeRoute
   AuthenticatedTreinoRoute: typeof AuthenticatedTreinoRoute
+  AuthenticatedWebPushRoute: typeof AuthenticatedWebPushRoute
   AuthenticatedWhatsappRoute: typeof AuthenticatedWhatsappRoute
-  AuthenticatedWorkflowsRoute: typeof AuthenticatedWorkflowsRoute
   AuthenticatedAdminDashboardRoute: typeof AuthenticatedAdminDashboardRoute
 }
 
@@ -988,22 +1153,29 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDescobertaRoute: AuthenticatedDescobertaRoute,
   AuthenticatedDialerRoute: AuthenticatedDialerRoute,
+  AuthenticatedEmailMarketingRoute: AuthenticatedEmailMarketingRoute,
   AuthenticatedEquipeRoute: AuthenticatedEquipeRoute,
   AuthenticatedFormsRoute: AuthenticatedFormsRoute,
+  AuthenticatedFormulariosInteligentesRoute:
+    AuthenticatedFormulariosInteligentesRoute,
   AuthenticatedInboxRoute: AuthenticatedInboxRoute,
   AuthenticatedIndicacoesRoute: AuthenticatedIndicacoesRoute,
   AuthenticatedIntegracoesRoute: AuthenticatedIntegracoesRoute,
+  AuthenticatedLandingPagesRoute: AuthenticatedLandingPagesRoute,
   AuthenticatedMercadoRoute: AuthenticatedMercadoRoute,
   AuthenticatedMetricsRoute: AuthenticatedMetricsRoute,
+  AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
   AuthenticatedPerfilRoute: AuthenticatedPerfilRoute,
   AuthenticatedPipelineRoute: AuthenticatedPipelineRoute,
+  AuthenticatedPlanosRoute: AuthenticatedPlanosRoute,
+  AuthenticatedPopupsRoute: AuthenticatedPopupsRoute,
   AuthenticatedPortalRoute: AuthenticatedPortalRoute,
   AuthenticatedPropostasRoute: AuthenticatedPropostasRoute,
   AuthenticatedProspeccaoRoute: AuthenticatedProspeccaoRoute,
   AuthenticatedSaudeRoute: AuthenticatedSaudeRoute,
   AuthenticatedTreinoRoute: AuthenticatedTreinoRoute,
+  AuthenticatedWebPushRoute: AuthenticatedWebPushRoute,
   AuthenticatedWhatsappRoute: AuthenticatedWhatsappRoute,
-  AuthenticatedWorkflowsRoute: AuthenticatedWorkflowsRoute,
   AuthenticatedAdminDashboardRoute: AuthenticatedAdminDashboardRoute,
 }
 
@@ -1031,6 +1203,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicB2bEnrichRoute: ApiPublicB2bEnrichRoute,
   ApiPublicB2bJobsRoute: ApiPublicB2bJobsRoute,
   ApiPublicB2bMetricsRoute: ApiPublicB2bMetricsRoute,
+  ApiPublicLeadsIngestRoute: ApiPublicLeadsIngestRoute,
+  ApiPublicSecurityCspReportRoute: ApiPublicSecurityCspReportRoute,
   ApiPublicWebhooksMetaAdsRoute: ApiPublicWebhooksMetaAdsRoute,
   ApiPublicWebhooksMetaMessagesRoute: ApiPublicWebhooksMetaMessagesRoute,
   ApiPublicWebhooksPaymentRoute: ApiPublicWebhooksPaymentRoute,

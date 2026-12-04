@@ -1,9 +1,22 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { timingSafeStringEqual } from '@/middleware/webhookSecurity';
 
 export const Route = createFileRoute('/api/b2b/health')({
   server: {
     handlers: {
-      GET: async () => {
+      GET: async ({ request }) => {
+        const secret = process.env['B2B_HEALTH_SECRET'];
+        if (secret) {
+          const provided = request.headers.get('x-b2b-health-secret') ?? '';
+          if (!timingSafeStringEqual(provided, secret)) {
+            return Response.json({ error: 'Unauthorized' }, { status: 401 });
+          }
+        } else {
+          // Em produ??o, configure B2B_HEALTH_SECRET. Em dev, permitimos sem segredo mas limitamos resposta.
+          if (process.env['NODE_ENV'] === 'production') {
+            return Response.json({ status: 'degraded', error: 'Health endpoint not configured' }, { status: 503 });
+          }
+        }
         try {
           const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
           const sb = supabaseAdmin as any;
@@ -21,7 +34,6 @@ export const Route = createFileRoute('/api/b2b/health')({
               failed: failed.count ?? 0,
             },
             asyncJobs: process.env['B2B_ASYNC_JOBS'] === '1',
-            cacheDays: Number(process.env['B2B_ENRICHMENT_CACHE_DAYS'] ?? 30),
           });
         } catch (e) {
           return Response.json(

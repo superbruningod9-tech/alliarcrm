@@ -814,6 +814,19 @@ export function DiscoveryPage() {
     }
   }
 
+  function expandFromSeedLead() {
+    const seed = chosen[0] ?? displayedLeads[0];
+    if (!seed) { toast.info("Selecione um lead para usar como semente."); return; }
+    const cat = String((seed as any).categories?.[0] || (seed as any).category || seed.name || "").trim();
+    const c = String(seed.city || "").trim();
+    const st = String((seed as any).state || state || "").trim();
+    if (cat) setNiche(cat);
+    if (c) { setCity(c); setMultiCities([c]); }
+    if (st) setState(st);
+    setExpand(true);
+    toast.success(`Semente aplicada: ${seed.name}. Ajuste se quiser e clique em Buscar para gerar semelhantes.`);
+  }
+
   async function runIntentInterpretation() {
     if (intentText.trim().length < 5) {
       toast.error("Descreva o que você procura para a IA interpretar");
@@ -1368,83 +1381,8 @@ export function DiscoveryPage() {
   }
 
   async function toPipeline() {
-    let ok = 0;
-    let skipped = 0;
-    let suppressed = 0;
-    const normDomain = (u) => {
-      if (!u) return "";
-      try { return new URL(u.startsWith("http") ? u : `https://${u}`).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; }
-    };
-    const isLostStage = (s: unknown) => /perd|desqualif|lost|disqual/i.test(String(s || ""));
-    const lostCnpjs = new Set<string>(); const lostPhones = new Set<string>(); const lostEmails = new Set<string>(); const lostDomains = new Set<string>();
-    const existingPhones = new Set<string>(); const existingCnpjs = new Set<string>(); const existingEmails = new Set<string>(); const existingDomains = new Set<string>();
-    for (const l of (app.leads ?? [])) {
-      const c = String((l as any).cnpj || "").replace(/\D/g, "");
-      const p = String((l as any).phone || "").replace(/\D/g, "").slice(-8);
-      const e = String((l as any).email || "").trim().toLowerCase();
-      const d = normDomain((l as any).website || (l as any).site);
-      const lost = isLostStage((l as any).stage);
-      if (c) (lost ? lostCnpjs : existingCnpjs).add(c);
-      if (p.length >= 8) (lost ? lostPhones : existingPhones).add(p);
-      if (e) (lost ? lostEmails : existingEmails).add(e);
-      if (d) (lost ? lostDomains : existingDomains).add(d);
-    }
-
-    for (const l of chosen) {
-      const cleanCnpj = (l.cnpj || "").replace(/\D/g, "");
-      const phone = l.phones.find((p) => p.whatsappLikely) ?? l.phones[0];
-      const cleanPhone = (phone?.e164 || "").replace(/\D/g, "").slice(-8);
-      const email = (l.emails[0]?.value || "").trim().toLowerCase();
-      const domain = normDomain(l.website);
-
-      const isSuppressed =
-        (cleanCnpj && lostCnpjs.has(cleanCnpj)) ||
-        (cleanPhone.length >= 8 && lostPhones.has(cleanPhone)) ||
-        (email && lostEmails.has(email)) ||
-        (domain && lostDomains.has(domain));
-      if (isSuppressed) { suppressed++; continue; }
-
-      const isDup =
-        (cleanCnpj && existingCnpjs.has(cleanCnpj)) ||
-        (cleanPhone.length >= 8 && existingPhones.has(cleanPhone)) ||
-        (email && existingEmails.has(email)) ||
-        (domain && existingDomains.has(domain));
-      if (isDup) { skipped++; continue; }
-
-      try {
-        await app.addLead(
-          {
-            name: l.name,
-            company: l.name,
-            phone: phone?.e164 ?? "",
-            email: l.emails[0]?.value ?? "",
-            value: 2500,
-          },
-          l.fiscal
-            ? {
-                cnpj: l.cnpj ?? "",
-                razao_social: l.fiscal.razaoSocial ?? l.name,
-                cnae: l.fiscal.cnaePrincipal
-                  ? `${l.fiscal.cnaePrincipal.code} ${l.fiscal.cnaePrincipal.description}`
-                  : "",
-                endereco: l.address ?? "",
-                socios: l.fiscal.socios ?? [],
-              }
-            : undefined,
-        );
-        if (cleanCnpj) existingCnpjs.add(cleanCnpj);
-        if (cleanPhone.length >= 8) existingPhones.add(cleanPhone);
-        if (email) existingEmails.add(email);
-        if (domain) existingDomains.add(domain);
-        ok++;
-      } catch {}
-    }
-    const parts: string[] = [];
-    if (ok) parts.push(`${ok} enviado(s)`);
-    if (skipped) parts.push(`${skipped} j? no funil`);
-    if (suppressed) parts.push(`${suppressed} suprimido(s)/perdido(s)`);
-    if (ok) toast.success(parts.join(" ? "));
-    else toast.info(parts.length ? parts.join(" ? ") : "Nenhum lead para enviar.");
+    // Unificado: usa importa??o server-side (dedupe + supress?o + relat?rio + fonte de verdade).
+    await importToCrmServer();
   }
 
   async function importToCrmServer() {
@@ -1459,6 +1397,9 @@ export function DiscoveryPage() {
       const parts = [`${rep.created} criado(s)`, `${rep.ignored} ignorado(s)`];
       if (rep.suppressed) parts.push(`${rep.suppressed} suprimido(s)`);
       if (rep.errors) parts.push(`${rep.errors} erro(s)`);
+      if (rep.created > 0 && typeof (app as any).refresh === "function") {
+        try { await (app as any).refresh(); } catch {}
+      }
       toast[rep.created ? "success" : "info"](parts.join(" ? "));
     } catch (e: any) {
       toast.error(e?.message || "Falha na importa??o server-side.");
@@ -3050,6 +2991,16 @@ export function DiscoveryPage() {
 
               <Button size="sm" variant="outline" disabled={!chosen.length || busy} onClick={save}>
                 Salvar ficha completa
+              </Button>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!displayedLeads.length}
+                onClick={expandFromSeedLead}
+                title="Usa o lead selecionado (ou o primeiro da lista) como semente para gerar buscas semelhantes"
+              >
+                Usar como semente
               </Button>
 
               <Button

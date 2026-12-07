@@ -1,5 +1,4 @@
-﻿"use client";
-
+﻿import { createFileRoute } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { PageHeader } from "@/components/alliar/Shell";
@@ -8,6 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Zap, Slack, MessageCircle, Smartphone, Layout, Trash2, Plus, ShieldAlert, CheckCircle2 } from "lucide-react";
 import { extensionManager, type ExtensionProviderDefinition } from "@/lib/extensions";
 import { useNotifications } from "@/lib/notifications";
+
+export const Route = createFileRoute("/_authenticated/extensoes")({
+  component: ExtensionsPage,
+});
 
 const DEFINITION_ICONS: Record<string, typeof Zap> = {
   slack: Slack,

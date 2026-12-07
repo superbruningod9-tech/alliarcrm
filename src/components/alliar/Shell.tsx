@@ -122,7 +122,6 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Notificações & Extensões",
     items: [
       { to: "/notificacoes", label: "Notificações", icon: Bell },
-      { to: "/notificacoes-config", label: "Preferências", icon: Settings },
       { to: "/extensoes", label: "Extensões de API", icon: Zap },
       { to: "/planos", label: "Planos & Preços", icon: CreditCard },
     ],

@@ -24,6 +24,7 @@ import { Route as AuthenticatedDescobertaRouteImport } from './routes/_authentic
 import { Route as AuthenticatedDialerRouteImport } from './routes/_authenticated/dialer'
 import { Route as AuthenticatedEmailMarketingRouteImport } from './routes/_authenticated/email-marketing'
 import { Route as AuthenticatedEquipeRouteImport } from './routes/_authenticated/equipe'
+import { Route as AuthenticatedExtensoesRouteImport } from './routes/_authenticated/extensoes'
 import { Route as AuthenticatedFormsRouteImport } from './routes/_authenticated/forms'
 import { Route as AuthenticatedFormulariosInteligentesRouteImport } from './routes/_authenticated/formularios-inteligentes'
 import { Route as AuthenticatedInboxRouteImport } from './routes/_authenticated/inbox'
@@ -33,6 +34,7 @@ import { Route as AuthenticatedLandingPagesRouteImport } from './routes/_authent
 import { Route as AuthenticatedMercadoRouteImport } from './routes/_authenticated/mercado'
 import { Route as AuthenticatedMetricsRouteImport } from './routes/_authenticated/metrics'
 import { Route as AuthenticatedNotificacoesRouteImport } from './routes/_authenticated/notificacoes'
+import { Route as AuthenticatedNotificacoesConfigRouteImport } from './routes/_authenticated/notificacoes-config'
 import { Route as AuthenticatedPerfilRouteImport } from './routes/_authenticated/perfil'
 import { Route as AuthenticatedPipelineRouteImport } from './routes/_authenticated/pipeline'
 import { Route as AuthenticatedPlanosRouteImport } from './routes/_authenticated/planos'
@@ -141,6 +143,11 @@ const AuthenticatedEquipeRoute = AuthenticatedEquipeRouteImport.update({
   path: '/equipe',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedExtensoesRoute = AuthenticatedExtensoesRouteImport.update({
+  id: '/extensoes',
+  path: '/extensoes',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedFormsRoute = AuthenticatedFormsRouteImport.update({
   id: '/forms',
   path: '/forms',
@@ -188,6 +195,12 @@ const AuthenticatedNotificacoesRoute =
   AuthenticatedNotificacoesRouteImport.update({
     id: '/notificacoes',
     path: '/notificacoes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedNotificacoesConfigRoute =
+  AuthenticatedNotificacoesConfigRouteImport.update({
+    id: '/notificacoes-config',
+    path: '/notificacoes-config',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedPerfilRoute = AuthenticatedPerfilRouteImport.update({
@@ -368,6 +381,7 @@ export interface FileRoutesByFullPath {
   '/dialer': typeof AuthenticatedDialerRoute
   '/email-marketing': typeof AuthenticatedEmailMarketingRoute
   '/equipe': typeof AuthenticatedEquipeRoute
+  '/extensoes': typeof AuthenticatedExtensoesRoute
   '/forms': typeof AuthenticatedFormsRoute
   '/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
   '/inbox': typeof AuthenticatedInboxRoute
@@ -377,6 +391,7 @@ export interface FileRoutesByFullPath {
   '/mercado': typeof AuthenticatedMercadoRoute
   '/metrics': typeof AuthenticatedMetricsRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/notificacoes-config': typeof AuthenticatedNotificacoesConfigRoute
   '/perfil': typeof AuthenticatedPerfilRoute
   '/pipeline': typeof AuthenticatedPipelineRoute
   '/planos': typeof AuthenticatedPlanosRoute
@@ -424,6 +439,7 @@ export interface FileRoutesByTo {
   '/dialer': typeof AuthenticatedDialerRoute
   '/email-marketing': typeof AuthenticatedEmailMarketingRoute
   '/equipe': typeof AuthenticatedEquipeRoute
+  '/extensoes': typeof AuthenticatedExtensoesRoute
   '/forms': typeof AuthenticatedFormsRoute
   '/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
   '/inbox': typeof AuthenticatedInboxRoute
@@ -433,6 +449,7 @@ export interface FileRoutesByTo {
   '/mercado': typeof AuthenticatedMercadoRoute
   '/metrics': typeof AuthenticatedMetricsRoute
   '/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/notificacoes-config': typeof AuthenticatedNotificacoesConfigRoute
   '/perfil': typeof AuthenticatedPerfilRoute
   '/pipeline': typeof AuthenticatedPipelineRoute
   '/planos': typeof AuthenticatedPlanosRoute
@@ -482,6 +499,7 @@ export interface FileRoutesById {
   '/_authenticated/dialer': typeof AuthenticatedDialerRoute
   '/_authenticated/email-marketing': typeof AuthenticatedEmailMarketingRoute
   '/_authenticated/equipe': typeof AuthenticatedEquipeRoute
+  '/_authenticated/extensoes': typeof AuthenticatedExtensoesRoute
   '/_authenticated/forms': typeof AuthenticatedFormsRoute
   '/_authenticated/formularios-inteligentes': typeof AuthenticatedFormulariosInteligentesRoute
   '/_authenticated/inbox': typeof AuthenticatedInboxRoute
@@ -491,6 +509,7 @@ export interface FileRoutesById {
   '/_authenticated/mercado': typeof AuthenticatedMercadoRoute
   '/_authenticated/metrics': typeof AuthenticatedMetricsRoute
   '/_authenticated/notificacoes': typeof AuthenticatedNotificacoesRoute
+  '/_authenticated/notificacoes-config': typeof AuthenticatedNotificacoesConfigRoute
   '/_authenticated/perfil': typeof AuthenticatedPerfilRoute
   '/_authenticated/pipeline': typeof AuthenticatedPipelineRoute
   '/_authenticated/planos': typeof AuthenticatedPlanosRoute
@@ -540,6 +559,7 @@ export interface FileRouteTypes {
     | '/dialer'
     | '/email-marketing'
     | '/equipe'
+    | '/extensoes'
     | '/forms'
     | '/formularios-inteligentes'
     | '/inbox'
@@ -549,6 +569,7 @@ export interface FileRouteTypes {
     | '/mercado'
     | '/metrics'
     | '/notificacoes'
+    | '/notificacoes-config'
     | '/perfil'
     | '/pipeline'
     | '/planos'
@@ -596,6 +617,7 @@ export interface FileRouteTypes {
     | '/dialer'
     | '/email-marketing'
     | '/equipe'
+    | '/extensoes'
     | '/forms'
     | '/formularios-inteligentes'
     | '/inbox'
@@ -605,6 +627,7 @@ export interface FileRouteTypes {
     | '/mercado'
     | '/metrics'
     | '/notificacoes'
+    | '/notificacoes-config'
     | '/perfil'
     | '/pipeline'
     | '/planos'
@@ -653,6 +676,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dialer'
     | '/_authenticated/email-marketing'
     | '/_authenticated/equipe'
+    | '/_authenticated/extensoes'
     | '/_authenticated/forms'
     | '/_authenticated/formularios-inteligentes'
     | '/_authenticated/inbox'
@@ -662,6 +686,7 @@ export interface FileRouteTypes {
     | '/_authenticated/mercado'
     | '/_authenticated/metrics'
     | '/_authenticated/notificacoes'
+    | '/_authenticated/notificacoes-config'
     | '/_authenticated/perfil'
     | '/_authenticated/pipeline'
     | '/_authenticated/planos'
@@ -831,6 +856,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedEquipeRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/extensoes': {
+      id: '/_authenticated/extensoes'
+      path: '/extensoes'
+      fullPath: '/extensoes'
+      preLoaderRoute: typeof AuthenticatedExtensoesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/forms': {
       id: '/_authenticated/forms'
       path: '/forms'
@@ -892,6 +924,13 @@ declare module '@tanstack/react-router' {
       path: '/notificacoes'
       fullPath: '/notificacoes'
       preLoaderRoute: typeof AuthenticatedNotificacoesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/notificacoes-config': {
+      id: '/_authenticated/notificacoes-config'
+      path: '/notificacoes-config'
+      fullPath: '/notificacoes-config'
+      preLoaderRoute: typeof AuthenticatedNotificacoesConfigRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/perfil': {
@@ -1123,6 +1162,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDialerRoute: typeof AuthenticatedDialerRoute
   AuthenticatedEmailMarketingRoute: typeof AuthenticatedEmailMarketingRoute
   AuthenticatedEquipeRoute: typeof AuthenticatedEquipeRoute
+  AuthenticatedExtensoesRoute: typeof AuthenticatedExtensoesRoute
   AuthenticatedFormsRoute: typeof AuthenticatedFormsRoute
   AuthenticatedFormulariosInteligentesRoute: typeof AuthenticatedFormulariosInteligentesRoute
   AuthenticatedInboxRoute: typeof AuthenticatedInboxRoute
@@ -1132,6 +1172,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMercadoRoute: typeof AuthenticatedMercadoRoute
   AuthenticatedMetricsRoute: typeof AuthenticatedMetricsRoute
   AuthenticatedNotificacoesRoute: typeof AuthenticatedNotificacoesRoute
+  AuthenticatedNotificacoesConfigRoute: typeof AuthenticatedNotificacoesConfigRoute
   AuthenticatedPerfilRoute: typeof AuthenticatedPerfilRoute
   AuthenticatedPipelineRoute: typeof AuthenticatedPipelineRoute
   AuthenticatedPlanosRoute: typeof AuthenticatedPlanosRoute
@@ -1155,6 +1196,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDialerRoute: AuthenticatedDialerRoute,
   AuthenticatedEmailMarketingRoute: AuthenticatedEmailMarketingRoute,
   AuthenticatedEquipeRoute: AuthenticatedEquipeRoute,
+  AuthenticatedExtensoesRoute: AuthenticatedExtensoesRoute,
   AuthenticatedFormsRoute: AuthenticatedFormsRoute,
   AuthenticatedFormulariosInteligentesRoute:
     AuthenticatedFormulariosInteligentesRoute,
@@ -1165,6 +1207,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMercadoRoute: AuthenticatedMercadoRoute,
   AuthenticatedMetricsRoute: AuthenticatedMetricsRoute,
   AuthenticatedNotificacoesRoute: AuthenticatedNotificacoesRoute,
+  AuthenticatedNotificacoesConfigRoute: AuthenticatedNotificacoesConfigRoute,
   AuthenticatedPerfilRoute: AuthenticatedPerfilRoute,
   AuthenticatedPipelineRoute: AuthenticatedPipelineRoute,
   AuthenticatedPlanosRoute: AuthenticatedPlanosRoute,

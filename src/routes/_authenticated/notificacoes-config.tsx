@@ -1,5 +1,4 @@
-"use client";
-
+import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { PageHeader } from "@/components/alliar/Shell";
 import { Button } from "@/components/ui/button";
@@ -57,7 +56,15 @@ const ALL_NOTIFICATION_TYPES: NotificationTypeOption[] = [
   { id: "alert", label: TYPE_LABELS["alert"] },
 ];
 
-function NotificationSettingsPage() {
+export function NotificationSettingsPanel() {
+  return <NotificationSettingsPage embedded />;
+}
+
+export const Route = createFileRoute("/_authenticated/notificacoes-config")({
+  component: () => <NotificationSettingsPage />,
+});
+
+function NotificationSettingsPage({ embedded = false }: { embedded?: boolean }) {
   const {
     preferences,
     updatePreferences,

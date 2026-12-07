@@ -35,7 +35,8 @@ export const API_RECOMMENDATIONS: ApiProviderRecommendation[] = [
     category: "ai",
     name: "Google Gemini AI",
     badge: "Gratuito",
-    description: "Inteligência artificial do Google de última geração (Gemini 1.5 Flash).",
+    description:
+      "Melhora o Copiloto de IA: responde perguntas, analisa fotos/vídeos/PDFs anexados e extrai contatos automaticamente. Como obter: acesse aistudio.google.com/app/apikey, faça login com Google e clique em 'Create API key'.",
     url: "https://aistudio.google.com/app/apikey",
     freeTier: "100% gratuito (até 15 requisições/minuto no Google AI Studio)",
   },
@@ -53,7 +54,8 @@ export const API_RECOMMENDATIONS: ApiProviderRecommendation[] = [
     category: "ai",
     name: "Groq Cloud (Llama 3.3)",
     badge: "Ultra Rápido",
-    description: "Inferência de IA mais rápida do mundo rodando Llama 3.",
+    description:
+      "Deixa o Copiloto de IA instantâneo nas respostas e sugestões de venda. Como obter: acesse console.groq.com/keys, crie conta gratuita e clique em 'Create API Key'.",
     url: "https://console.groq.com/keys",
     freeTier: "Camada gratuita generosa com limites altos por minuto",
   },
@@ -73,7 +75,8 @@ export const API_RECOMMENDATIONS: ApiProviderRecommendation[] = [
     category: "b2b",
     name: "Google Places API (Google Maps)",
     badge: "Recomendado",
-    description: "Busca estabelecimentos reais com telefones, sites e avaliações no mapa.",
+    description:
+      "Multiplica os resultados na Prospecção B2B trazendo empresas reais do Google Maps com telefone, site, endereço e avaliações. Como obter: acesse console.cloud.google.com/google/maps-apis, ative a 'Places API (New)' e crie uma chave em Credenciais.",
     url: "https://console.cloud.google.com/google/maps-apis",
     freeTier: "Google dá $200 dólares mensais grátis (equivale a ~6.000 buscas gratuitas/mês)",
   },

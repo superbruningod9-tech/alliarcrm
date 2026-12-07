@@ -1502,6 +1502,18 @@ export function DiscoveryPage() {
         sub="Busca síncrona real por cidade e nicho (OpenStreetMap, Nominatim, Receita Federal e Google Places)."
       />
 
+      <div className="rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+        <span className="text-muted-foreground">
+          <strong className="text-foreground">Dica para mais resultados:</strong> o modo gratuito usa OpenStreetMap e Receita Federal. Para buscar milhares de empresas do Google Maps com telefone, site e avaliações, adicione sua chave gratuita do Google Places (US$ 200/mês grátis).
+        </span>
+        <a
+          href="/integracoes"
+          className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90 shrink-0"
+        >
+          Configurar chaves em Integrações →
+        </a>
+      </div>
+
       {/* Mapa sempre visível para o vendedor, independentemente da aba ativa */}
       <div className="rounded-xl border bg-card p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">

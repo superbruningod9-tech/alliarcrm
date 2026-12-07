@@ -443,10 +443,67 @@ html[data-theme="mint-glass"] body {
 }
 
 /* ========================================================================= */
-/* STAGGERED ENTRANCE ANIMATION - para listas de resultados animadas         */
-/* cada item tem um delay baseado no índice para efeito cascata              */
+/* DASHBOARD METRICS ANIMATIONS - Stage 19                                 */
+/* contadores que animam de 0 ao valor e barras de progresso                 */
 /* ========================================================================= */
-@keyframes alliar-stagger-in {
+
+/* Easing function cubic-bezier usada em todas as animações dashboard */
+@keyframes alliar-count-up {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.alliar-count-up {
+  animation: alliar-count-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Contador específico: numbers counting animation */
+@keyframes alliar-number-count {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Progress bar drawing animation */
+@keyframes alliar-progress-draw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* Metric card hover transition */
+.alliar-met-card-hover {
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+.alliar-met-card-hover:hover {
+  transform: translateY(-2px);
+}
+
+/* Reduced motion adjustments */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-stagger-in,
+  .alliar-count-up,
+  .alliar-progress-draw,
+  .alliar-bounce-in {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ========================================================================= */
+/* STAGE 20: CHAT & VOICE AI ANIMATIONS                                     */
+/* indicadores de digitação, status de voz, bolhas animadas                 */
+/* ========================================================================= */
+
+/* Bounce-in entrance animation para bolhas de mensagem */
+@keyframes alliar-bounce-in {
   from {
     opacity: 0;
     transform: translateY(20px) scale(0.95);
@@ -457,9 +514,387 @@ html[data-theme="mint-glass"] body {
   }
 }
 
-.alliar-stagger-in {
-  animation: alliar-stagger-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+.alliar-bounce-in {
+  animation: alliar-bounce-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
+
+/* Pulse animation para indicador de voice listening */
+@keyframes alliar-pulse-soft {
+  0%, 100% { opacity: 0.6; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+
+.alliar-pulse-soft {
+  animation: alliar-pulse-soft 2s ease-in-out infinite;
+}
+
+/* Stagger delay para indicadores de typing */
+@keyframes alliar-typing-stagger {
+  0%, 80%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-8px); }
+}
+
+.alliar-typing-stagger {
+  animation: alliar-typing-stagger 0.8s ease-in-out infinite;
+}
+
+/* Glow pulse para conexão ativa */
+@keyframes alliar-glow-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+.alliar-glow-pulse {
+  animation: alliar-glow-pulse 2s ease-in-out infinite;
+}
+
+/* ========================================================================= */
+/* STAGE 21: TABLE & DATA GRID ANIMATIONS                                    */
+//* rows staggered, empty states, sort indicators, hover lifts                */
+/* ========================================================================= */
+
+/* Staggered row entrance animation */
+@keyframes alliar-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(15px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.alliar-row-in {
+  animation: alliar-row-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Sort indicator animations */
+@keyframes alliar-sort-pulse {
+  0%, 100% { transform: rotate(0deg); opacity: 0.5; }
+  50% { transform: rotate(180deg); opacity: 1; }
+}
+
+.alliar-sort-pulse {
+  animation: alliar-sort-pulse 1.5s ease-in-out infinite;
+}
+
+/* Reduced motion adjustments for Stage 21 */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-row-in,
+  .alliar-sort-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
+  .alliar-stagger-in-1,
+  .alliar-stagger-in-2,
+  .alliar-stagger-in-3,
+  .alliar-stagger-in-4,
+  .alliar-stagger-in-5,
+  .alliar-stagger-in-6,
+  .alliar-stagger-in-7,
+  .alliar-stagger-in-8 {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ========================================================================= */
+/* STAGE 22: FORM & INPUT ANIMATIONS                                         */
+/* floating labels, border glow, step progress, inline errors                 */
+/* ========================================================================= */
+
+/* Floating label entrance */
+@keyframes alliar-label-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+}
+
+.alliar-label-up {
+  animation: alliar-label-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Input border focus glow */
+@keyframes alliar-glow-focus {
+  0%, 100% { box-shadow: 0 0 0 1px var(--border-glow), 0 1px 2px rgba(0, 0, 0, 0.05); }
+  50% { box-shadow: 0 0 0 3px var(--primary), 0 4px 12px rgba(0, 0, 0, 0.15); }
+}
+
+.alliar-glow-focus {
+  animation: alliar-glow-focus 0.4s ease-out infinite;
+}
+
+/* Form step progress entrance */
+@keyframes alliar-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.alliar-step-in {
+  animation: alliar-step-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Inline error slide-in */
+@keyframes alliar-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.alliar-slide-in {
+  animation: alliar-slide-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Reduced motion adjustments for Stage 22 */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-label-up,
+  .alliar-glow-focus,
+  .alliar-step-in,
+  .alliar-slide-in {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ========================================================================= */
+/* STAGE 23: NAVIGATION & LAYOUT ANIMATIONS (placeholder - will be added next) */
+/* ========================================================================= */
+
+/* Reduced motion adjustments for Stage 23 */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-overlay-fade,
+  .alliar-slide-in-from-left,
+  .alliar-slide-out-to-left,
+  .alliar-underline-slide,
+  .alliar-page-fade-in,
+  .alliar-page-fade-out {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ========================================================================= */
+/* STAGE 24: ACTION & FEEDBACK ANIMATIONS                                    */
+/* button ripple, toast notification, confirmation dialog, success state      */
+/* ========================================================================= */
+
+/* ========================================================================= */
+/* STAGE 24: ACTION & FEEDBACK ANIMATIONS                                    */
+/* button ripple, toast notification, confirmation dialog, success state      */
+/* ========================================================================= */
+
+/* Button ripple effect */
+@keyframes alliar-ripple {
+  0% { transform: scale(0); opacity: 0.6; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+.alliar-ripple {
+  animation: alliar-ripple 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Toast notification entrance */
+@keyframes alliar-toast-in {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.alliar-toast-in {
+  animation: alliar-toast-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Toast progress bar */
+@keyframes alliar-toast-progress {
+  from { width: 100%; }
+  to { width: 0%; }
+}
+
+.alliar-toast-progress {
+  animation: alliar-toast-progress var(--toast-duration, 3000) linear forwards;
+}
+
+/* Confirmation dialog check */
+@keyframes alliar-check-draw {
+  from { stroke-dashoffset: 44; }
+  to { stroke-dashoffset: 0; }
+}
+
+.alliar-check-draw {
+  animation: alliar-check-draw 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Success state glow */
+@keyframes alliar-success-glow {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+.alliar-success-glow {
+  animation: alliar-success-glow 2s ease-in-out infinite;
+}
+
+/* Reduced motion adjustments for Stage 24 */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-ripple,
+  .alliar-toast-in,
+  .alliar-toast-progress,
+  .alliar-check-draw,
+  .alliar-success-glow {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ========================================================================= */
+/* STAGE 25: ACCESSIBILITY & REDUCED MOTION                                  */
+/* reduced motion provider, accessible animation fallbacks                    */
+/* ========================================================================= */
+
+/* Reduced motion class - disables all animations when preferred */
+.alliar-reduced-motion * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Subtle motion for reduced mode - scaled-down versions */
+@keyframes alliar-fade-slow {
+  from { opacity: 1; }
+  to { opacity: 1; }
+}
+
+.alliar-fade-slow {
+  animation: alliar-fade-slow 0.01s linear both;
+}
+
+/* Accessible focus ring - always visible, no animation */
+.alliar-focus-ring {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Subtle entrance for reduced motion mode */
+@keyframes alliar-reduced-enter {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.alliar-reduced-enter {
+  animation: alliar-reduced-enter 0.2s linear both;
+}
+
+/* Reduced motion: pulse becomes simple opacity change */
+@keyframes alliar-reduced-pulse {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
+}
+
+.alliar-reduced-pulse {
+  animation: alliar-reduced-pulse 2s linear both;
+}
+
+/* Reduced motion: stagger becomes instant */
+.alliar-reduced-stagger > * {
+  animation: none !important;
+  transition: none !important;
+  transition-delay: 0s !important;
+}
+
+/* High contrast mode adjustments */
+@media (prefers-contrast: more) {
+  .alliar-high-contrast {
+    border-width: 2px;
+    box-shadow: none;
+  }
+}
+
+/* Reduced motion: prefer subtle opacity over transform */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-row-in,
+  .alliar-bounce-in,
+  .alliar-count-up,
+  .alliar-progress-draw,
+  .alliar-stagger-in,
+  .alliar-glow-pulse,
+  .alliar-ripple,
+  .alliar-toast-in,
+  .alliar-check-draw,
+  .alliar-success-glow,
+  .alliar-label-up,
+  .alliar-glow-focus,
+  .alliar-step-in,
+  .alliar-slide-in,
+  .alliar-overlay-fade,
+  .alliar-slide-in-from-left,
+  .alliar-slide-out-to-left,
+  .alliar-underline-slide,
+  .alliar-page-fade-in,
+  .alliar-page-fade-out {
+    animation: none !important;
+    transition: none !important;
+  }
+  .alliar-reduced-motion * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Reduced motion: keep only essential color/background changes */
+@media (prefers-reduced-motion: reduce) {
+  .alliar-card-hover:hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+  .alliar-stagger-in-1,
+  .alliar-stagger-in-2,
+  .alliar-stagger-in-3,
+  .alliar-stagger-in-4,
+  .alliar-stagger-in-5,
+  .alliar-stagger-in-6,
+  .alliar-stagger-in-7,
+  .alliar-stagger-in-8 {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Reduced motion: minimal motion - only essential changes */
+@media (prefers-reduced-motion: reduce) {
+  /* Keep border focus, remove all other animations */
+  .alliar-focus-ring {
+    animation: none !important;
+  }
+  
+  /* Essencial apenas: background color changes podem permanecer */
+  .alliar-bg-primary {
+    transition: background-color 0.15s ease !important;
+  }
+  
+  /* Text color changes ok */
+  .alliar-text-primary {
+    transition: color 0.15s ease !important;
+  }
+}
+
+/* ========================================================================= */
+/* Continue to stagger indexes                                               */
+/* ========================================================================= */
 
 .alliar-stagger-in-1 { animation-delay: 0.05s; }
 .alliar-stagger-in-2 { animation-delay: 0.10s; }
